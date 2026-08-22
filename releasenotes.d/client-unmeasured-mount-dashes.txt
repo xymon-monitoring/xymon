@@ -1,0 +1,15 @@
+client -- an unreachable mount reports all dashes, not a fabricated 100%
+------------------------------------------------------------------------
+
+A remote mount whose df has wedged was reported as 100% full -- a figure
+nothing measured. It read as a full disk, trended in the graph as a real
+value, and under an absolute DISK threshold tripped a PANIC on "0 units
+free". The client now reports such a mount as all dashes; xymond names it
+"is unreachable (not measured)" and keeps the row off the threshold path, so
+the graph records a gap rather than a false 100%. A row dashed in every
+column, measured by nothing, is likewise left unjudged -- an AIX /proc row
+no longer false-PANICs under an absolute rule.
+
+Upgrade the server before the clients: an xymond that does not know the
+marker reads the dashes as 0% and keeps the column green, where the old 100%
+turned it red.
