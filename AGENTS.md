@@ -70,6 +70,18 @@ without this step you can form a verdict a reviewer has already answered, or
 repeat a fix one has already asked for. Their findings are the first thing to
 read, not a last check, and a review is not finished while one is unaddressed.
 
+## Rewriting a pull request others depend on
+
+When you rebase or force-push a pull request's head, every open pull request
+that carries its commits now carries a stale copy. Update them in a cascade
+before you finish: find the dependents by searching the open pull requests
+now — a `Depends-on: #N` line, or a base ref equal to that head branch — not
+from the `blocked`/`unblocks` labels, which are recomputed only daily and lag
+your change in both directions. Rebase each onto the new head, push with
+`--force-with-lease`, and repeat for any that have dependents of their own.
+The dependency rules are in `CONTRIBUTING.md`,
+[Dependencies between pull requests](CONTRIBUTING.md#dependencies-between-pull-requests).
+
 ## Where things are
 
 - `xymond/` the server daemons, `xymonnet/` the network probes, `client/` the

@@ -344,18 +344,10 @@ when the diff does not explain itself. Write it for both.
   against another pull request, a behaviour deliberately left alone, something you
   could not test. Everything else in the description is convenience; this part is the
   reason it exists.
-- Declare a dependency on another open pull request on a line of its own,
-  `Depends-on: #N`, one line per pull request; a pull request based on another's
-  branch needs none. The `blocked`, `unblocks` and `deps-none-found` labels are
-  recomputed from these lines and the base branches every day and set to what
-  they say, so a dependency written any other way is not seen. That line is for
-  a *hard* dependency — the pull request cannot merge until the named one is on
-  `main`. An order that is only preferable, where each pull request builds and
-  merges on its own, is not one: it goes in the ordering prose above instead,
-  written into both pull requests and said to be non-blocking. Never write
-  `Depends-on:` reciprocally — two lines pointing at each other are a cycle the
-  labels cannot resolve, and leave both `blocked`; two changes that genuinely
-  cannot merge without each other are one change, not two.
+- Declare a dependency on another open pull request as
+  [Dependencies between pull requests](#dependencies-between-pull-requests) sets
+  out — the `Depends-on:` line, the base-ref alternative, and keeping a carried
+  dependency current.
 - Show the evidence, compactly. Suite counts, a measurement, a before-and-after table.
   A table of three rows says what three paragraphs say, and survives being skimmed.
 - Cite what can be checked. A claim about the tree carries `file:line`; a claim about
@@ -372,6 +364,60 @@ when the diff does not explain itself. Write it for both.
 - An author is encouraged to add a pre-review: see [Pre-review](#pre-review).
 - Shortening a description follows the same rule as shortening anything else, and it
   comes last: see [Shortening](#shortening).
+
+### Dependencies between pull requests
+
+The **target branch** is `main` or `devel`, whichever this pull request targets.
+
+Declare a dependency on open pull request #N only if merging this pull request before #N
+would make this pull request fail to build or test, or put #N's commits on the target
+branch before #N merges. For a preferable but non-blocking order, state the order in both
+pull requests and say it is non-blocking.
+
+**Choose one:**
+
+- **Base ref (preferred):** set this pull request's base ref to #N's head branch and add
+  no `Depends-on:` line. The branch must be in the target repository,
+  `xymon-monitoring/xymon`. A fast-forward of #N's head needs no action; a history
+  rewrite requires the cascade below.
+- **Carried commits:** if #N's head branch cannot be the base ref, use the target branch
+  as this pull request's base ref, carry #N's commits, and add a `Depends-on:` line.
+
+An unindented declaration must be exactly this, one dependency per line:
+
+    Depends-on: #N
+
+These silently declare nothing: `depends-on: #N`, an indented line, `Depends-on: #1, #2`,
+`Depends-on: #5 (fork PR)`. A line inside a matched pair of unindented ``` markers, or a
+matched pair of unindented `~~~` markers, is ignored.
+
+**Keeping dependencies current:**
+
+1. Whenever a carried dependency's head changes, rebase your branch so it carries every
+   carried dependency's current head, then `git push --force-with-lease`.
+2. When a dependency merges, rebase onto the target branch; if its head branch is your
+   base ref, retarget first. Confirm the target-branch diff contains only your change — a
+   squash merge does not make the dependency's original commits ancestors of the target
+   branch.
+3. If a dependency closes unmerged, rebase onto the target branch, move its needed work
+   into a replacement pull request, or drop this pull request.
+
+**After rewriting a head others depend on:**
+
+1. Find every open direct dependent from both sources: a valid `Depends-on: #N` line, or a
+   base ref equal to #N's head branch.
+2. Rebase each dependent branch onto the rewritten head and `git push --force-with-lease`.
+3. Repeat for every dependent rewritten this way until no branch carries stale commits.
+
+**Labels.** A daily job computes `blocked`, `unblocks`, and `deps-none-found` for every
+open pull request from exactly two sources: valid `Depends-on:` lines, and base refs equal
+to another open pull request's head branch. Prose is ignored, as are dependencies on
+closed or merged pull requests. Label changes can lag additions or removals until the next
+daily run. Absence of `blocked` does not prove merge readiness. For the exact current
+dependents of a pull request, inspect both sources.
+
+**Never declare reciprocal dependencies:** a cycle leaves both pull requests `blocked`;
+two changes that cannot merge separately are one change.
 
 ### Pre-review
 
