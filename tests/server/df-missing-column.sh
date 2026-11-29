@@ -51,11 +51,13 @@ status()
 		p'
 }
 
-# Three Linux hosts. The handler asks for "Available", "Capacity" and
-# "Mounted" in [df], and for "IFree", "IUse%" and "Mounted" in [inode].
+# Three Linux hosts. The handler asks for "Available", "Capacity" or "Use%",
+# and "Mounted" in [df], and for "IFree", "IUse%" and "Mounted" in [inode].
 #   units.test    no free column, rules in units
 #   percent.test  no free column, default rules in percent; /full is full
-#   nocapa.test   no capacity column; /full is full
+#   nocapa.test   no capacity column; /full is full. "Pct" in [df], which is
+#                 neither name df gives it; "Use%" in [inode], where df -i
+#                 says "IUse%"
 out=$(printf '%s' '@@client|1755640000|127.0.0.1|units.test|linux|linux|
 [df]
 Filesystem 1024-blocks Used Avail Capacity Mounted on
@@ -76,7 +78,7 @@ Filesystem Inodes IUsed Free IUse% Mounted on
 @@
 @@client|1755640000|127.0.0.1|nocapa.test|linux|linux|
 [df]
-Filesystem 1024-blocks Used Available Use% Mounted on
+Filesystem 1024-blocks Used Available Pct Mounted on
 /dev/sda1 1000000 400000 600000 40% /
 /dev/sdb1 1000000 1000000 0 100% /full
 [inode]
@@ -118,7 +120,7 @@ done
 # No capacity column: nothing was checked, so the status may not be green.
 for t in disk inode; do
 	s=$(status nocapa.test $t)
-	[ "$t" = disk ] && col=Capacity || col='IUse%'
+	[ "$t" = disk ] && col='Capacity or Use%' || col='IUse%'
 	assert_match "^status nocapa,test\.$t yellow " "$s" \
 		"$t: without the capacity column the status is not yellow: a full filesystem goes unseen"
 	assert_contains "Expected string ($col) not found in df output" "$s" \

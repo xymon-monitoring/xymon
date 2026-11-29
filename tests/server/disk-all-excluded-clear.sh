@@ -10,8 +10,8 @@
 #   XYMONCLIENT_FS_* settings
 #
 # unix_disk_report() found no header in that and answered as for a report it
-# could not read: yellow, "Expected strings (Capacity and Mounted) not found in
-# df output". Nothing to check is what "clear" is for, as for a host with no
+# could not read: yellow, "Expected strings (Capacity or Use% and Mounted) not
+# found in df output". Nothing to check is what "clear" is for, as for a host with no
 # process, log, file or port checks. Pinned here, by driving the real
 # xymond_client in --local --no-update mode (statuses print to stdout):
 #
@@ -66,7 +66,7 @@ assert_contains "&red Filesystem /data (found 0, req. 1 or more)" "$out" \
 out=$(report failed.test 'Disk report collection failed: df exited 1 with no output')
 assert_contains "failed,test.disk yellow " "$out" \
 	"a df that failed is still a yellow status"
-assert_contains "Expected strings (Capacity and Mounted) not found in df output" "$out" \
+assert_contains "Expected strings (Capacity or Use% and Mounted) not found in df output" "$out" \
 	"a df that failed is still reported as a report without its header"
 
 out=$(report excluded.test "$EXCLUDED" --clear-color=green)
