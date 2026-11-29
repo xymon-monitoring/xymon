@@ -51,9 +51,11 @@ files=$(
 # rule was widened while its probe still exercised the narrow form, so the
 # probe kept passing over a gap it was there to expose.
 __rule_patterns=()
+__rule_names=()
 report() {
 	local rule=$1 pattern=$2 why=$3 f scan=
 
+	__rule_names[${#__rule_patterns[@]}]=$rule
 	__rule_patterns[${#__rule_patterns[@]}]=$pattern
 	for f in $files; do
 		# The runner is scanned like everything else -- it has to run on every
@@ -579,13 +581,26 @@ probe="$work/probe.sh"
 	printf 'rrdtool lastupdate x.rrd\n'
 	printf 'exec {fd}>/dev/null\n'
 	printf 'src=$(find "$ROOT" -name x.c)\n'
+	printf 'cp -p conf conf.bak\n'
+	printf 'sudo make install\n'
 } >"$probe"
-probe_pattern=$(IFS='|'; printf '%s' "${__rule_patterns[*]}")
-hits=$(grep -cE "$probe_pattern" "$probe")
-assert_equal "18" "$hits" "the rule patterns no longer match the constructs they are meant to catch"
+# Every rule's pattern must still catch at least one line of the probe above.
+# Checked per rule against the recorded patterns, so the count is the array's
+# own length: adding a rule needs only its probe line, never a tally kept in
+# step by hand -- which is how an earlier literal count went stale when a rule
+# landed on a different branch.
+vacuous=
+__i=0
+while [ "$__i" -lt "${#__rule_patterns[@]}" ]; do
+	grep -qE "${__rule_patterns[$__i]}" "$probe" || vacuous="$vacuous ${__rule_names[$__i]}"
+	__i=$((__i + 1))
+done
+assert_equal "" "$vacuous" "these rule patterns no longer match the construct they are meant to catch:"
 
 # And not over-eager: the helpers that replace those, and a test that only
-# asks whether the make tree is there, match none of the patterns.
+# asks whether the make tree is there, match none of the patterns. The one
+# OR of every recorded pattern is what a clean line must miss entirely.
+probe_pattern=$(IFS='|'; printf '%s' "${__rule_patterns[*]}")
 fine="$work/fine.sh"
 {
 	printf 'build_xymon_libs "$ROOT" "$work/log" libxymoncomm.a\n'
