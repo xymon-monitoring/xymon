@@ -592,7 +592,7 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		}
 		else {
 			char *fsname = NULL, *levelstr = NULL, *reason = NULL;
-			int abswarn, abspanic, unmeasured = 0, nocapacity = 0;
+			int abswarn, abspanic, unmeasured = 0, nocapacity = 0, unmeasuredcolor = COL_RED;
 			long levelpct = -1, levelabs = -1, warnlevel, paniclevel;
 
 			p = strdup(bol);
@@ -601,10 +601,10 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 				char *msgp = msgline;
 
 				add_disk_count(fsname);
-				get_disk_thresholds(hinfo, clientclass, fsname, 
-						    &warnlevel, &paniclevel, 
-						    &abswarn, &abspanic, 
-						    &ignored, &group);
+				get_disk_thresholds(hinfo, clientclass, fsname,
+						    &warnlevel, &paniclevel,
+						    &abswarn, &abspanic,
+						    &ignored, &group, &unmeasuredcolor);
 
 				strcpy(p, bol);
 				/* The same for a free column the header does not have:
@@ -645,7 +645,12 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 					 * /proc: a pseudo filesystem, not an unreachable mount.
 					 * AIX has no sentinel, so it never sends a marker - give
 					 * it one and this exclusion has to go with it. */
-					if (diskcolor < COL_RED) diskcolor = COL_RED;
+					/* Severity is configurable: a DISK rule's UNMEASURED=
+					 * softens the default red to yellow or clear. clear leaves
+					 * the column off green so it stays visible, but only yellow
+					 * and red raise an alert. */
+					if (diskcolor < unmeasuredcolor) diskcolor = unmeasuredcolor;
+					if (unmeasuredcolor >= COL_YELLOW) addalertgroup(group);
 
 					/* A cause word may follow the mount point. Reading it makes
 					 * the mount point no longer the last column, so fsname, cut
@@ -653,11 +658,10 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 					strcpy(p, bol); reason = getcolumn(p, mntcol+1);
 					strcpy(p, bol); fsname = getcolumn(p, mntcol);
 					if (reason && (strcmp(reason, "timeout") == 0))
-						sprintf(msgline, "&red %s is unreachable (remote df timed out)\n", fsname);
+						sprintf(msgline, "&%s %s is unreachable (remote df timed out)\n", colorname(unmeasuredcolor), fsname);
 					else
-						sprintf(msgline, "&red %s is unreachable (not measured)\n", fsname);
+						sprintf(msgline, "&%s %s is unreachable (not measured)\n", colorname(unmeasuredcolor), fsname);
 					addtobuffer(monmsg, msgline);
-					addalertgroup(group);
 				}
 				else if (unmeasured && nocapacity) {
 					/* Nothing was measured, and it is not the marker (that is
@@ -853,7 +857,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 		}
 		else {
 			char *fsname = NULL, *levelstr = NULL, *reason = NULL;
-			int abswarn, abspanic, unmeasured = 0, nocapacity = 0;
+			int abswarn, abspanic, unmeasured = 0, nocapacity = 0, unmeasuredcolor = COL_RED;
 			long levelpct = -1, levelabs = -1, warnlevel, paniclevel;
 
 			p = strdup(bol);
@@ -862,10 +866,10 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 				char *msgp = msgline;
 
 				add_inode_count(fsname);
-				get_inode_thresholds(hinfo, clientclass, fsname, 
-						    &warnlevel, &paniclevel, 
-						    &abswarn, &abspanic, 
-						    &ignored, &group);
+				get_inode_thresholds(hinfo, clientclass, fsname,
+						    &warnlevel, &paniclevel,
+						    &abswarn, &abspanic,
+						    &ignored, &group, &unmeasuredcolor);
 
 				strcpy(p, bol);
 				/* The same for a free column the header does not have:
@@ -899,7 +903,12 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 					/* The unavailable-mount marker, passed through by the
 					 * clients' inode reformatters -- same two shapes, and the
 					 * same AIX exception, as the disk report. */
-					if (inodecolor < COL_RED) inodecolor = COL_RED;
+					/* Severity is configurable: an INODE rule's UNMEASURED=
+					 * softens the default red to yellow or clear. clear leaves
+					 * the column off green so it stays visible, but only yellow
+					 * and red raise an alert. */
+					if (inodecolor < unmeasuredcolor) inodecolor = unmeasuredcolor;
+					if (unmeasuredcolor >= COL_YELLOW) addalertgroup(group);
 
 					/* A cause word may follow the mount point. Reading it makes
 					 * the mount point no longer the last column, so fsname, cut
@@ -907,11 +916,10 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 					strcpy(p, bol); reason = getcolumn(p, mntcol+1);
 					strcpy(p, bol); fsname = getcolumn(p, mntcol);
 					if (reason && (strcmp(reason, "timeout") == 0))
-						sprintf(msgline, "&red <!-- ID=%s --> %s is unreachable (remote df timed out)\n", fsname, fsname);
+						sprintf(msgline, "&%s <!-- ID=%s --> %s is unreachable (remote df timed out)\n", colorname(unmeasuredcolor), fsname, fsname);
 					else
-						sprintf(msgline, "&red <!-- ID=%s --> %s is unreachable (not measured)\n", fsname, fsname);
+						sprintf(msgline, "&%s <!-- ID=%s --> %s is unreachable (not measured)\n", colorname(unmeasuredcolor), fsname, fsname);
 					addtobuffer(monmsg, msgline);
-					addalertgroup(group);
 				}
 				else if (unmeasured && nocapacity) {
 					/* Nothing was measured, and it is not the marker (that is
@@ -2054,14 +2062,14 @@ void testmode(char *configfn)
 		}
 		else if (strcmp(s, "disk") == 0) {
 			unsigned long warnlevel, paniclevel;
-			int abswarn, abspanic, ignored;
+			int abswarn, abspanic, ignored, unmeasuredcolor;
 			char *groups;
 
 			printf("Filesystem: "); fflush(stdout);
 			if (!fgets(s, sizeof(s), stdin)) return;
 			clean_instr(s);
 			get_disk_thresholds(hinfo, clientclass, s, &warnlevel, &paniclevel, 
-						   &abswarn, &abspanic, &ignored, &groups);
+						   &abswarn, &abspanic, &ignored, &groups, &unmeasuredcolor);
 			if (ignored) 
 				printf("Ignored\n");
 			else

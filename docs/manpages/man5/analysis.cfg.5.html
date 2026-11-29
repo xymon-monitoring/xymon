@@ -99,7 +99,9 @@ CLOCK 15 red</pre>
   <br/>
   <b>INODE filesystem warnlevel paniclevel</b>
   <br/>
-  <b>INODE filesystem IGNORE</b></p>
+  <b>INODE filesystem IGNORE</b>
+  <br/>
+  <b>DISK filesystem warnlevel paniclevel </b>UNMEASURED=<b>color</b></p>
 <p class="Pp">If the utilization of &quot;filesystem&quot; is reported to exceed
     &quot;warnlevel&quot; or &quot;paniclevel&quot;, the &quot;disk&quot; status
     will go yellow or red, respectively. &quot;warnlevel&quot; and
@@ -111,6 +113,14 @@ CLOCK 15 red</pre>
     be ignored completely, i.e. it will not appear in the &quot;disk&quot;
     status column and it will not be tracked in a graph. This is useful for e.g.
     removable devices, backup-disks and similar hardware.</p>
+<p class="Pp">The &quot;UNMEASURED=color&quot; qualifier sets the colour
+    reported when the client could not measure &quot;filesystem&quot; - an
+    unreachable mount, whose row the client marks as all dashes. The default is
+    &quot;red&quot; (the column goes red and raises an alert);
+    &quot;yellow&quot; warns; &quot;clear&quot; reports the honest &quot;no
+    data&quot; state, leaving the column off green so it stays visible, without
+    alerting and without masking a genuinely red filesystem on the same host. It
+    may appear anywhere in the rule and applies to DISK and INODE alike.</p>
 <p class="Pp">&quot;filesystem&quot; is the mount-point where the filesystem is
     mounted, e.g. &quot;/usr&quot; or &quot;/home&quot;. A filesystem-name that
     begins with &quot;%&quot; is interpreted as a Perl-compatible regular

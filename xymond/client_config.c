@@ -58,6 +58,7 @@ typedef struct c_disk_t {
 	int abswarn, abspanic;
 	int dmin, dmax, dcount;
 	int color;
+	int unmeasuredcolor;
 	int ignored;
 } c_disk_t;
 
@@ -67,6 +68,7 @@ typedef struct c_inode_t {
 	int abswarn, abspanic;
 	int imin, imax, icount;
 	int color;
+	int unmeasuredcolor;
 	int ignored;
 } c_inode_t;
 
@@ -555,7 +557,8 @@ static int isqual(char *token)
 	     (strncasecmp(token, "TEXT=", 5) == 0)		||
 	     (strncasecmp(token, "GROUP=", 6) == 0)		||
 	     (strncasecmp(token, "TIME=", 5) == 0)		||
-	     (strncasecmp(token, "EXTIME=", 7) == 0)		) return 1;
+	     (strncasecmp(token, "EXTIME=", 7) == 0)		||
+	     (strncasecmp(token, "UNMEASURED=", 11) == 0)	) return 1;
 
 	return 0;
 }
@@ -801,6 +804,17 @@ int load_client_config(char *configfn)
 				else newgroup = strdup(p+1);
 				tok = wstok(NULL); continue;
 			}
+			else if (strncasecmp(tok, "UNMEASURED=", 11) == 0) {
+				/* The colour for a filesystem the client could not measure
+				 * (an unreachable mount's marker row). Default red; a DISK or
+				 * INODE rule can soften it to yellow or clear. */
+				int uc = parse_color(tok+11);
+				if (currule && (uc != -1)) {
+					if (currule->ruletype == C_DISK)  currule->rule.disk.unmeasuredcolor = uc;
+					if (currule->ruletype == C_INODE) currule->rule.inode.unmeasuredcolor = uc;
+				}
+				tok = wstok(NULL); continue;
+			}
 			else if (strncasecmp(tok, "DEFAULT", 6) == 0) {
 				currule = NULL;
 			}
@@ -845,6 +859,7 @@ int load_client_config(char *configfn)
 				currule->rule.disk.dmin = 0;
 				currule->rule.disk.dmax = -1;
 				currule->rule.disk.color = COL_RED;
+				currule->rule.disk.unmeasuredcolor = COL_RED;
 				currule->rule.disk.ignored = 0;
 
 				tok = wstok(NULL); if (isqual(tok)) continue;
@@ -889,6 +904,7 @@ int load_client_config(char *configfn)
 				currule->rule.inode.imin = 0;
 				currule->rule.inode.imax = -1;
 				currule->rule.inode.color = COL_RED;
+				currule->rule.inode.unmeasuredcolor = COL_RED;
 				currule->rule.inode.ignored = 0;
 
 				tok = wstok(NULL); if (isqual(tok)) continue;
@@ -2098,7 +2114,7 @@ int get_disk_thresholds(void *hinfo, char *classname,
 			char *fsname, 
 			long *warnlevel, long *paniclevel, 
 			int *abswarn, int *abspanic,
-			int *ignored, char **group)
+			int *ignored, char **group, int *unmeasuredcolor)
 {
 	char *hostname, *pagename;
 	c_rule_t *rule;
@@ -2112,6 +2128,7 @@ int get_disk_thresholds(void *hinfo, char *classname,
 	*abspanic = 0;
 	*ignored = 0;
 	*group = NULL;
+	*unmeasuredcolor = COL_RED;
 
 	rule = getrule(hostname, pagename, classname, hinfo, C_DISK);
 	while (rule && (!rule->rule.disk.fsexp || !namematch(fsname, rule->rule.disk.fsexp->pattern, rule->rule.disk.fsexp->exp))) {
@@ -2125,17 +2142,18 @@ int get_disk_thresholds(void *hinfo, char *classname,
 		*abspanic = rule->rule.disk.abspanic;
 		*ignored = rule->rule.disk.ignored;
 		*group = rule->groups;
+		*unmeasuredcolor = rule->rule.disk.unmeasuredcolor;
 		return rule->cfid;
 	}
 
 	return 0;
 }
 
-int get_inode_thresholds(void *hinfo, char *classname, 
-		char *fsname, 
-		long *warnlevel, long *paniclevel, 
+int get_inode_thresholds(void *hinfo, char *classname,
+		char *fsname,
+		long *warnlevel, long *paniclevel,
 		int *abswarn, int *abspanic,
-		int *ignored, char **group)
+		int *ignored, char **group, int *unmeasuredcolor)
 {
 	char *hostname, *pagename;
 	c_rule_t *rule;
@@ -2149,6 +2167,7 @@ int get_inode_thresholds(void *hinfo, char *classname,
 	*abspanic = 0;
 	*ignored = 0;
 	*group = NULL;
+	*unmeasuredcolor = COL_RED;
 
 	rule = getrule(hostname, pagename, classname, hinfo, C_INODE);
 	while (rule && (!rule->rule.inode.fsexp || !namematch(fsname, rule->rule.inode.fsexp->pattern, rule->rule.inode.fsexp->exp))) {
@@ -2162,6 +2181,7 @@ int get_inode_thresholds(void *hinfo, char *classname,
 		*abspanic = rule->rule.inode.abspanic;
 		*ignored = rule->rule.inode.ignored;
 		*group = rule->groups;
+		*unmeasuredcolor = rule->rule.inode.unmeasuredcolor;
 		return rule->cfid;
 	}
 

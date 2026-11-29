@@ -80,6 +80,8 @@ CLOCK 15 red
 .BR "INODE filesystem warnlevel paniclevel"
 .br
 .BR "INODE filesystem IGNORE"
+.br
+.BR "DISK filesystem warnlevel paniclevel " UNMEASURED= color
 .sp
 If the utilization of "filesystem" is reported to exceed "warnlevel"
 or "paniclevel", the "disk" status will go yellow or red, respectively.
@@ -92,6 +94,14 @@ The special keyword "IGNORE" causes this filesystem to be ignored
 completely, i.e. it will not appear in the "disk" status column and
 it will not be tracked in a graph. This is useful for e.g. removable
 devices, backup-disks and similar hardware.
+
+The "UNMEASURED=color" qualifier sets the colour reported when the client
+could not measure "filesystem" \- an unreachable mount, whose row the client
+marks as all dashes. The default is "red" (the column goes red and raises an
+alert); "yellow" warns; "clear" reports the honest "no data" state, leaving the
+column off green so it stays visible, without alerting and without masking a
+genuinely red filesystem on the same host. It may appear anywhere in the rule
+and applies to DISK and INODE alike.
 
 "filesystem" is the mount-point where the filesystem is mounted, e.g.
 "/usr" or "/home". A filesystem-name that begins with "%" is interpreted

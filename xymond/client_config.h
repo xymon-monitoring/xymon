@@ -29,13 +29,13 @@ extern int get_disk_thresholds(void *hinfo, char *classname,
 				char *fsname,
 				long *warnlevel, long *paniclevel,
 				int *abswarn, int *abspanic,
-				int *ignored, char **group);
+				int *ignored, char **group, int *unmeasuredcolor);
 
 extern int get_inode_thresholds(void *hinfo, char *classname,
 				char *fsname,
 				long *warnlevel, long *paniclevel,
 				int *abswarn, int *abspanic,
-				int *ignored, char **group);
+				int *ignored, char **group, int *unmeasuredcolor);
 
 extern void get_memory_thresholds(void *hhinfo, char *classname,
 				  int *physyellow, int *physred, 
