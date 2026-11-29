@@ -591,7 +591,7 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 			dbgprintf("Disk check: header '%s', columns %d and %d\n", bol, freecol, capacol, mntcol);
 		}
 		else {
-			char *fsname = NULL, *levelstr = NULL;
+			char *fsname = NULL, *levelstr = NULL, *reason = NULL;
 			int abswarn, abspanic, unmeasured = 0, nocapacity = 0;
 			long levelpct = -1, levelabs = -1, warnlevel, paniclevel;
 
@@ -647,7 +647,15 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 					 * it one and this exclusion has to go with it. */
 					if (diskcolor < COL_RED) diskcolor = COL_RED;
 
-					sprintf(msgline, "&red %s is unreachable (not measured)\n", fsname);
+					/* A cause word may follow the mount point. Reading it makes
+					 * the mount point no longer the last column, so fsname, cut
+					 * in place by getcolumn, has to be read again before use. */
+					strcpy(p, bol); reason = getcolumn(p, mntcol+1);
+					strcpy(p, bol); fsname = getcolumn(p, mntcol);
+					if (reason && (strcmp(reason, "timeout") == 0))
+						sprintf(msgline, "&red %s is unreachable (remote df timed out)\n", fsname);
+					else
+						sprintf(msgline, "&red %s is unreachable (not measured)\n", fsname);
 					addtobuffer(monmsg, msgline);
 					addalertgroup(group);
 				}
@@ -844,7 +852,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 			dbgprintf("Inode check: header '%s', columns %d and %d\n", bol, freecol, capacol, mntcol);
 		}
 		else {
-			char *fsname = NULL, *levelstr = NULL;
+			char *fsname = NULL, *levelstr = NULL, *reason = NULL;
 			int abswarn, abspanic, unmeasured = 0, nocapacity = 0;
 			long levelpct = -1, levelabs = -1, warnlevel, paniclevel;
 
@@ -893,7 +901,15 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 					 * same AIX exception, as the disk report. */
 					if (inodecolor < COL_RED) inodecolor = COL_RED;
 
-					sprintf(msgline, "&red <!-- ID=%s --> %s is unreachable (not measured)\n", fsname, fsname);
+					/* A cause word may follow the mount point. Reading it makes
+					 * the mount point no longer the last column, so fsname, cut
+					 * in place by getcolumn, has to be read again before use. */
+					strcpy(p, bol); reason = getcolumn(p, mntcol+1);
+					strcpy(p, bol); fsname = getcolumn(p, mntcol);
+					if (reason && (strcmp(reason, "timeout") == 0))
+						sprintf(msgline, "&red <!-- ID=%s --> %s is unreachable (remote df timed out)\n", fsname, fsname);
+					else
+						sprintf(msgline, "&red <!-- ID=%s --> %s is unreachable (not measured)\n", fsname, fsname);
 					addtobuffer(monmsg, msgline);
 					addalertgroup(group);
 				}

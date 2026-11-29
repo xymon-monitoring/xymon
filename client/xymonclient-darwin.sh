@@ -375,8 +375,8 @@ fs_guarded() {
 				d = ($0 in dev) ? dev[$0] : "-"
 				n = split(d, dp, / /)
 				if (n > 1) { d = dp[1]; for (j = 2; j <= n; j++) d = d "\\040" dp[j] }
-				if (inode == "inode") printf "%s - - - - - - - %s\n", d, $0
-				else printf "%s - - - - %s\n", d, $0
+				if (inode == "inode") printf "%s - - - - - - - %s timeout\n", d, $0
+				else printf "%s - - - - %s timeout\n", d, $0
 			}'
 	else
 		printf '%s\n' "$_rout"

@@ -18,9 +18,10 @@
 # instead. Pinned here, by driving the real xymond_client in --local
 # --no-update mode (statuses print to stdout instead of being sent):
 #
-#   - the marker row alerts "&red /remote/nfs is unreachable (not measured)"
-#     in both the disk and the inode status, and no longer emits the
-#     disk-full PANIC text for that mount
+#   - the marker row alerts "&red /remote/nfs is unreachable (remote df timed
+#     out)" -- the cause word after the mount point named -- in both the disk
+#     and the inode status, and no longer emits the disk-full PANIC text; a
+#     marker without a cause word keeps the generic "(not measured)"
 #   - a genuinely full filesystem (real sizes, 100%) still takes the normal
 #     threshold path and reports the PANIC text -- the honest message must
 #     not swallow real alerts
@@ -49,12 +50,13 @@ out=$(printf '%s' '@@client|1755640000|127.0.0.1|unix.test|linux|linux|
 [df]
 Filesystem 1024-blocks Used Available Capacity Mounted on
 /dev/sda1 1000000 400000 600000 40% /
-srv:/exp - - - - /remote/nfs
+srv:/exp - - - - /remote/nfs timeout
+srv:/old - - - - /remote/old
 /dev/sdb1 1000000 1000000 0 100% /full
 [inode]
 Filesystem Inodes IUsed IFree IUse% Mounted on
 /dev/sda1 65536 1024 64512 2% /
-srv:/exp - - - - /remote/nfs
+srv:/exp - - - - /remote/nfs timeout
 @@
 @@client|1755640000|127.0.0.1|legacy.test|linux|linux|
 [df]
@@ -76,15 +78,22 @@ Filesystem 1024-blocks Used Free %Used Mounted on
 	"$XYMOND_CLIENT" --local --no-update --config="$work/analysis.cfg" \
 	2>"$work/stderr.log") || fail "xymond_client exited non-zero: $(cat "$work/stderr.log")"
 
-# The marker names the failure, in the disk and the inode status alike.
-assert_contains "&red /remote/nfs is unreachable (not measured)" "$out" \
-	"the unreachable mount is still reported as a full disk instead of being named unreachable"
+# The marker names the failure, and its cause word, in the disk and the inode
+# status alike.
+assert_contains "&red /remote/nfs is unreachable (remote df timed out)" "$out" \
+	"the unreachable mount is not named, or its cause word was not read"
+assert_not_contains "/remote/nfs timeout is unreachable" "$out" \
+	"the cause word was read as part of the mount point name, not as the cause"
 assert_match "unix,test\.disk red" "$out" \
 	"the disk column did not go red on the unreachable mount"
 assert_match "unix,test\.inode red" "$out" \
 	"the inode column did not go red on the unreachable mount"
-assert_contains "ID=/remote/nfs" "$out" \
-	"the inode alert for the unreachable mount lost its ID comment"
+assert_contains "ID=/remote/nfs --> /remote/nfs is unreachable (remote df timed out)" "$out" \
+	"the inode alert lost its ID comment or its cause word"
+# A marker without a cause word -- an unmeasured row from a client that predates
+# the cause word -- is still recognised, and named with the generic text.
+assert_contains "&red /remote/old is unreachable (not measured)" "$out" \
+	"a marker without a cause word is no longer recognised, or was mis-named"
 
 # The disk-full text is gone for the marker...
 assert_not_contains "/remote/nfs (100% used)" "$out" \
