@@ -325,7 +325,24 @@ df_sentinel()
 	fi
 	wait "$_pid"; _rc=$?
 	rm -f "$_pidf"
-	if [ "$_rc" -ne 0 ]; then rm -f "$_probe"; return 124; fi
+	# A df that failed is unavailable, whatever it printed. The exception is a
+	# tag ending in "-named": that caller named local mount points, where a df
+	# that could not read one of them still answered for the others. Not one
+	# ended by a signal, nor one whose output does not end with its line: a df
+	# that could not write, on a full $XYMONTMP, exits non-zero as well, and
+	# what it left is cut short. By the tag, not a variable: nothing in the
+	# client's environment can turn it on for the remote set, where a row left
+	# out reads as a healthy filesystem.
+	if [ "$_rc" -ne 0 ]; then
+		case "$_tag" in
+			*-named)
+				if [ "$_rc" -ge 128 ] || [ ! -s "$_probe" ] || [ -n "$(tail -c 1 "$_probe")" ]; then
+					rm -f "$_probe"; return 124
+				fi
+				;;
+			*) rm -f "$_probe"; return 124 ;;
+		esac
+	fi
 	sed -e '1d' "$_probe"; rm -f "$_probe"
 	return 0
 }
