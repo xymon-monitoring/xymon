@@ -67,6 +67,72 @@ static int linux_inode_is_busybox(char *inodestr)
 	return 0;
 }
 
+/*
+ * df without -P wraps a row whose device name is wider than its column: the
+ * name alone on one line, the figures on the next, which then starts with a
+ * blank. BusyBox df does, and GNU df did. The reports are read a line at a
+ * time and a column at a time, so neither half had a mount-point column and
+ * the filesystem was left out, unchecked and unsaid. The shipped client asks
+ * for -P and sends no such rows; a client that calls plain df does.
+ *
+ * Returns a copy with each such pair on one line, for the caller to free.
+ * Only that shape is joined: a one-word line followed by a line that starts
+ * with a blank and then with a figure, digits alone or the "-" df writes for
+ * one it does not have. A line that goes on with anything else is a row of
+ * its own, or the header, whatever stands above it; so a row wrapped by
+ * "df -T", whose second line starts with the type, is not joined, nor one
+ * by "df -h", whose figures carry a unit.
+ *
+ * Here and not in unix_disk_report(): the other handlers' reports are read
+ * as they were.
+ */
+static char *linux_df_unwrap(char *dfstr)
+{
+	char *result, *out, *bol, *nl;
+
+	if (!dfstr) return NULL;
+
+	result = out = (char *)malloc(strlen(dfstr) + 1);
+	bol = dfstr;
+	while (*bol) {
+		size_t len;
+
+		nl = strchr(bol, '\n');
+		len = (nl ? (size_t)(nl - bol) : strlen(bol));
+		memcpy(out, bol, len); out += len;
+		if (!nl) break;
+
+		if ((len > 0) && (strcspn(bol, " \t\n") == len) &&
+		    ((*(nl+1) == ' ') || (*(nl+1) == '\t'))) {
+			char *next = nl + 1 + strspn(nl+1, " \t");
+			size_t toklen = strcspn(next, " \t\r\n");
+
+			if ((toklen > 0) &&
+			    ((strspn(next, "0123456789") == toklen) || ((toklen == 1) && (*next == '-')))) {
+				/*
+				 * The rest of that line goes with it, whatever it is:
+				 * looked at again, a line of one figure would be taken
+				 * for a name, and joined to the line after it.
+				 */
+				*out++ = ' ';
+				nl = strchr(next, '\n');
+				len = (nl ? (size_t)(nl - next) : strlen(next));
+				memcpy(out, next, len); out += len;
+				if (!nl) break;
+				*out++ = '\n';
+				bol = nl + 1;
+				continue;
+			}
+		}
+
+		*out++ = '\n';
+		bol = nl + 1;
+	}
+	*out = '\0';
+
+	return result;
+}
+
 void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os, 
 			 void *hinfo, char *sender, time_t timestamp,
 			 char *clientdata)
@@ -119,6 +185,8 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	 * OpenWrt, sends what they print: "Use%" where -P says "Capacity", and
 	 * "COMMAND" for "CMD". Both mean the same column, so both are taken.
 	 */
+	dfstr = linux_df_unwrap(dfstr);
+	inodestr = linux_df_unwrap(inodestr);
 	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Available", "Capacity|Use%", "Mounted", dfstr);
 	/*
 	 * GNU df -i heads its columns "IFree" and "IUse%", with or without -P.
@@ -141,6 +209,8 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	}
 	else
 		unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "IFree", "IUse%", "Mounted", inodestr);
+	if (dfstr) xfree(dfstr);
+	if (inodestr) xfree(inodestr);
 	/*
 	 * "COMMAND" is taken only where the header has no "CMD". With both, as
 	 * "ps -eo pid,comm,cmd" prints them, the column is "CMD", as it always
