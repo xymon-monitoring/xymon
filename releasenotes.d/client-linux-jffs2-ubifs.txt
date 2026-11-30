@@ -1,0 +1,13 @@
+client -- the Linux client reports jffs2 and ubifs flash by default
+-------------------------------------------------------------------
+
+The Linux client dropped every filesystem the kernel marks nodev, which hid
+the flash behind an OpenWrt router's writable /overlay (type jffs2 or ubifs) --
+the one filesystem on such a device that fills up. jffs2 and ubifs are now in
+the default XYMONCLIENT_FS_INCLUDE_TYPES, so /overlay is reported and can be
+alerted on. /rom (squashfs, read-only, always 100%) stays excluded, and / (type
+overlay) stays out, so a DISK / rule still matches nothing on these hosts -- set
+the rule on /overlay instead.
+
+Set XYMONCLIENT_FS_INCLUDE_TYPES to drop jffs2 and ubifs again. UBIFS reports
+free space as an estimate, so a threshold on it is meaningful but not exact.

@@ -92,12 +92,14 @@ esac
 # XYMONCLIENT_FS_INCLUDE_TYPES: whitespace-separated FS types to surface even
 # though they are flagged nodev and would otherwise be dropped. Defaults to the
 # real local filesystems that merely happen to be nodev: zfs (pools have no
-# single block device), virtiofs (VM-shared storage) and tmpfs (RAM-backed --
-# the noisy /run* tmpfs mounts are filtered server-side in analysis.cfg). Set
-# to "" to restore the historical "exclude every nodev type" behaviour, or add
-# remote types e.g. "nfs nfs4 ceph" (which also needs
-# XYMONCLIENT_FS_DF_LOCAL_ONLY=no, since df -l hides remote mounts).
-: "${XYMONCLIENT_FS_INCLUDE_TYPES=zfs virtiofs tmpfs}"
+# single block device), virtiofs (VM-shared storage), tmpfs (RAM-backed -- the
+# noisy /run* tmpfs mounts are filtered server-side in analysis.cfg), and jffs2
+# and ubifs (flash on an MTD/UBI device -- an OpenWrt router's writable
+# /overlay, the one filesystem on it that fills up). Set to "" to restore the
+# historical "exclude every nodev type" behaviour, or add remote types e.g.
+# "nfs nfs4 ceph" (which also needs XYMONCLIENT_FS_DF_LOCAL_ONLY=no, since df -l
+# hides remote mounts).
+: "${XYMONCLIENT_FS_INCLUDE_TYPES=zfs virtiofs tmpfs jffs2 ubifs}"
 if [ -n "$XYMONCLIENT_FS_INCLUDE_TYPES" ]; then
 	# Exact token comparison -- a type is matched literally, never as a
 	# regex/glob, so e.g. "fuse.sshfs" cannot collide with another token.
