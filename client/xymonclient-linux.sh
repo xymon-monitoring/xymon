@@ -42,8 +42,13 @@ elif [ -f /etc/arch-release ]; then
 fi
 echo "[uptime]"
 uptime
-echo "[who]"
-who
+# Only where who exists: BusyBox (OpenWrt) ships none, and an absent who would
+# both error to the log and leave an empty [who] section. No section at all is
+# the honest report -- the host has no logged-in-user data to give.
+if command -v who >/dev/null 2>&1; then
+	echo "[who]"
+	who
+fi
 echo "[df]"
 # fs_mounts : one "TYPE<tab>MOUNTPOINT<tab>DEVICE" line per mount. Linux reads
 # /proc/mounts, which cannot block on a dead server and needs no fork; the BSD
