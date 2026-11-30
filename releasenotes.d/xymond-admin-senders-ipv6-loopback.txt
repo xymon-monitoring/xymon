@@ -1,0 +1,13 @@
+xymond -- the shipped --admin-senders trusts the IPv6 loopback ::1
+------------------------------------------------------------------
+
+xymond now checks IPv6 senders, so an admin command (drop, rename) that
+reaches it over the IPv6 loopback ::1 -- as "xymon localhost drop ..." does
+when /etc/hosts resolves localhost to ::1 first -- was refused, because the
+shipped tasks.cfg named only 127.0.0.1 in --admin-senders. The command was
+dropped with only a line in xymond.log, no reply to the sender. The shipped
+--admin-senders now names ::1 as well.
+
+An upgrade never replaces an installed tasks.cfg: if you reach xymond over
+IPv6, add ::1 to the --admin-senders of the xymond task in your tasks.cfg,
+beside 127.0.0.1.
