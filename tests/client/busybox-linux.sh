@@ -4,9 +4,10 @@
 # tests/client/busybox-linux.sh
 #
 # xymonclient-linux.sh on a host whose tools are BusyBox's, as OpenWrt's are.
-# Its df has -P but neither -l nor -x, and -i on some builds only; its readlink
-# has no -m. The client used to send, from such a host, "Disk collection
-# failed" for [df] and [inode].
+# Its df has -P but neither -l nor -x, and -i on some builds only; its ps takes none of the
+# options the client passes; its netstat has no -s; its readlink no -m. The
+# client used to send, from such a host, "Disk collection failed" for [df]
+# and [inode], an empty [ps], and a usage text in its log at every run.
 #
 # Pinned here, on the blocks of the script run with stubs that answer as those
 # tools do:
@@ -33,7 +34,11 @@
 #   - a df that could not read one mount point still reports the others, and
 #     that exception does not reach the remote set;
 #   - a df that does not answer is the only one left behind for its report;
-#   - without readlink -m, a "rootfs" row keeps its name and its columns.
+#   - without readlink -m, a "rootfs" row keeps its name and its columns;
+#   - [ps] is BusyBox's own listing, not cut at 132 columns, with the command
+#     column headed "CMD" where "COMMAND" started;
+#   - [netstat] is empty and says nothing on stderr;
+#   - a ps or a netstat that takes the options and fails says so as before.
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -464,4 +469,88 @@ assert_contains "Disk collection failed: df exited 1 with no output" "$(section 
 assert_contains "cannot read table of mounted file systems" "$err" \
 	"what a failing df said is no longer passed on to the client's log"
 
-pass "xymonclient-linux.sh reports disks and inodes from BusyBox df, by mount point"
+# ---- [ps] and [netstat] ------------------------------------------------------
+# Each block with the helper it calls, which the script defines further up.
+sed -n '/^opt_refused()/,/^}/p' "$SCRIPT" > "$TMP/helper.sh"
+grep -q 'unrecognized option' "$TMP/helper.sh" || fail "opt_refused() was not found in $SCRIPT"
+{ cat "$TMP/helper.sh"; sed -n '/^echo "\[netstat\]"/,/^echo "\[ports\]"/p' "$SCRIPT" | sed '$d'; } > "$TMP/net.sh"
+{ cat "$TMP/helper.sh"; sed -n '/^echo "\[ps\]"/,/^if command -v dpkg/p' "$SCRIPT" | sed '$d'; } > "$TMP/ps.sh"
+grep -q 'netstat -s' "$TMP/net.sh" || fail "the [netstat] block was not found in $SCRIPT"
+grep -q 'ps -Aww' "$TMP/ps.sh" || fail "the [ps] block was not found in $SCRIPT"
+
+PS_LOG="$TMP/ps.args"; export PS_LOG
+cat > "$STUB/netstat" <<'STUB'
+#!/bin/sh
+echo "netstat: unrecognized option: s" >&2
+echo "Usage: netstat [-ral] [-tuwx] [-en]" >&2
+exit 1
+STUB
+# One "w" stops at 132 columns on OpenWrt's ps; "ww" does not.
+cat > "$STUB/ps" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$PS_LOG"
+case " $* " in
+	*" -Aww "*|*" -o "*) echo "ps: unrecognized option: A" >&2; exit 1 ;;
+esac
+echo "  PID USER       VSZ STAT COMMAND"
+echo "    1 root      1700 S    /sbin/procd"
+case $1 in
+	ww) echo "  812 root      1100 S    crond -f -c /etc/crontabs" ;;
+	*)  echo "  812 root      1100 S    crond -f" ;;
+esac
+STUB
+chmod +x "$STUB/netstat" "$STUB/ps"
+
+out=$(sh "$TMP/net.sh" 2>"$TMP/err") || true
+assert_equal "[netstat]" "$out" "[netstat] is not empty with a netstat that has no -s"
+assert_equal "" "$(cat "$TMP/err")" "a netstat that has no -s still writes its usage to the client's log"
+
+: > "$PS_LOG"
+out=$(sh "$TMP/ps.sh" 2>"$TMP/err") || true
+assert_equal "  PID USER       VSZ STAT CMD" "$(sed -n 2p <<<"$out")" \
+	"the ps listing's header does not name the command column CMD, where COMMAND started"
+assert_contains "  812 root      1100 S    crond -f -c /etc/crontabs" "$out" \
+	"the ps listing's rows were changed, lost, or cut at the width one \"w\" gives"
+assert_equal "" "$(cat "$TMP/err")" "a ps that refuses the options still writes that to the client's log"
+
+# Tools that take the options: what they print is the section.
+cat > "$STUB/netstat" <<'STUB'
+#!/bin/sh
+echo "Ip:"
+echo "    Forwarding: 2"
+STUB
+cat > "$STUB/ps" <<'STUB'
+#!/bin/sh
+echo "    PID    PPID USER      STARTED S PRI %CPU         TIME %MEM        RSZ        VSZ CMD"
+echo "      1       0 root     10:00:00 S  19  0.0     00:00:01  0.1       1000       2000 /sbin/init"
+STUB
+out=$(sh "$TMP/net.sh" 2>"$TMP/err") || true
+assert_contains "    Forwarding: 2" "$out" "what a netstat that has -s printed is not in [netstat]"
+out=$(sh "$TMP/ps.sh" 2>"$TMP/err") || true
+assert_contains "2000 /sbin/init" "$out" "what a ps that takes the options printed is not in [ps]"
+assert_not_contains "COMMAND" "$out" "a ps that takes the options had its listing replaced"
+
+# Tools that take the options and fail: what they say is kept, and ps is not
+# asked a second time for a listing of another kind.
+cat > "$STUB/netstat" <<'STUB'
+#!/bin/sh
+echo "netstat: cannot open /proc/net/snmp: Permission denied" >&2
+exit 1
+STUB
+cat > "$STUB/ps" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$*" >> "$PS_LOG"
+echo "error: can not access /proc" >&2
+exit 1
+STUB
+out=$(sh "$TMP/net.sh" 2>"$TMP/err") || true
+assert_contains "cannot open /proc/net/snmp" "$(cat "$TMP/err")" \
+	"what a netstat that has -s said when it failed was dropped"
+: > "$PS_LOG"
+out=$(sh "$TMP/ps.sh" 2>"$TMP/err") || true
+assert_contains "can not access /proc" "$(cat "$TMP/err")" \
+	"what a ps that takes the options said when it failed was dropped"
+assert_equal 1 "$(grep -c . "$PS_LOG")" \
+	"a ps that takes the options and failed was asked again, for BusyBox's listing"
+
+pass "xymonclient-linux.sh reports from BusyBox tools: df by mount point, ps and netstat as they have them"

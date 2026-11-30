@@ -743,7 +743,10 @@ echo "[ifconfig]"
 echo "[route]"
 netstat -rn
 echo "[netstat]"
-netstat -s
+# BusyBox netstat has no -s; the section is then empty, without its usage
+# text in the client's log at every run. Anything else netstat says is kept.
+{ _nserr=$(netstat -s 2>&1 >&3 3>&-); } 3>&1
+opt_refused netstat "$_nserr" || [ -z "$_nserr" ] || printf '%s\n' "$_nserr" >&2
 echo "[ports]"
 # For some reason, the option for Wide/unTrimmed display of IPs
 # changed in netstat versions and no one provided backwards compat,
@@ -755,7 +758,19 @@ echo "[ifstat]"
 # Report mdstat data if it exists
 if test -r /proc/mdstat; then echo "[mdstat]"; cat /proc/mdstat; fi
 echo "[ps]"
-ps -Aww f -o pid,ppid,user,start,state,pri,pcpu,time:12,pmem,rsz:10,vsz:10,cmd
+# BusyBox ps takes none of these options and says so without listing anything:
+# its own listing is sent then, "ww" because one "w" stops at 132 columns on
+# some builds. It heads the command column "COMMAND", and the server finds
+# that column by the word "CMD" and where it starts, so the heading is
+# rewritten in place. A ps that fails otherwise says so as before.
+# "exec": a shell that forks for the substitution is in the listing a second
+# time, one process more of this script than there is.
+{ _pserr=$(exec ps -Aww f -o pid,ppid,user,start,state,pri,pcpu,time:12,pmem,rsz:10,vsz:10,cmd 2>&1 >&3 3>&-); } 3>&1
+if opt_refused ps "$_pserr"; then
+	ps ww | sed -e '1s/COMMAND/CMD/'
+elif [ -n "$_pserr" ]; then
+	printf '%s\n' "$_pserr" >&2
+fi
 if command -v dpkg >/dev/null 2>&1; then
 	echo "[dpkg]"
 	COLUMNS=200 dpkg -l | awk '/^..  / { print $1 " " $2 " " $3 }'

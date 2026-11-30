@@ -1,13 +1,15 @@
 client -- the Linux client reports from BusyBox tools, as on OpenWrt
 --------------------------------------------------------------------
 
-Concerned: a host whose df is BusyBox's, as on OpenWrt and Alpine. The
-Linux client sent "Disk collection failed" for the disk and inode reports
-there, since BusyBox df has no -l or -x; it had to be changed by hand to
-be of use. It now reports the disks by naming to df the mount points its
-filesystem settings leave, and the inodes the same way where that df has
--i (Alpine; not OpenWrt, where no inode report is sent). A 4.3.31 server
-reads these reports as a current one does.
+Concerned: a host whose df, ps and netstat are BusyBox's, as on OpenWrt
+and Alpine. The Linux client sent "Disk collection failed" for the disk
+and inode reports there and an empty process list, since BusyBox df has
+no -l or -x and its ps takes none of the client's options; it had to be
+changed by hand to be of use. It now reports the disks by naming to df
+the mount points its filesystem settings leave, the inodes the same way
+where that df has -i (Alpine; not OpenWrt, where no inode report is
+sent), and BusyBox's own ps listing. A 4.3.31 server reads these reports
+as a current one does.
 
 Nothing to do, and nothing changes where df takes -l and -x. A host that
 ran a client changed by hand can go back to the shipped one; its disks
