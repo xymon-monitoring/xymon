@@ -113,6 +113,16 @@ done
 for _ in {1..50}; do [ -s "$work/channel.pid" ] && break; sleep 0.1; done
 chanpid=$(cat "$work/channel.pid")
 
+# logs -- what every daemon on the delivery path logged, for a failure message:
+# the locator log, written with --debug, holds each registration, down and
+# host assignment, which is what tells why a worker got no host.
+logs() {
+	local n
+	for n in channel locator rrd1 rrd2; do
+		printf "\n--- %s.log:\n%s" "$n" "$(cat "$work/logs/$n.log" 2>/dev/null)"
+	done
+}
+
 # status HOST -- one cpu status, which xymond_rrd turns into RRD files.
 status() {
 	"$XYMON" "127.0.0.1:$port" "status $1.cpu green $(date) up: 3 days, 2 users, 120 procs, load=0.50" \
@@ -139,7 +149,7 @@ for i in {1..300}; do
 	if grep -q host <<<"$(ls "$work/rrd1")" && grep -q host <<<"$(ls "$work/rrd2")"; then both=1; break; fi
 	sleep 0.1
 done
-[ -n "$both" ] || fail "the statuses did not reach both workers: rrd1=$(ls "$work/rrd1") rrd2=$(ls "$work/rrd2") $(cat "$work/logs/channel.log")"
+[ -n "$both" ] || fail "the statuses did not reach both workers: rrd1=$(ls "$work/rrd1") rrd2=$(ls "$work/rrd2")$(logs)"
 
 # HUP: xymond posts "logrotate" to every channel reader, a broadcast.
 kill -HUP "$(cat "$work/xymond.pid")"
@@ -147,7 +157,7 @@ sleep 2
 assert_not_contains "double free" "$(cat "$work/logs/channel.log")" \
 	"the channel freed a broadcast message twice"
 process_running "$chanpid" \
-	|| fail "the channel died on a broadcast message to two workers: $(cat "$work/logs/channel.log")"
+	|| fail "the channel died on a broadcast message to two workers:$(logs)"
 
 # Still delivering: a host not seen before the HUP reaches a worker.
 status hoste
@@ -156,6 +166,6 @@ for _ in {1..100}; do
 	if grep -q hoste <<<"$(ls "$work/rrd1" "$work/rrd2")"; then got=1; break; fi
 	sleep 0.1
 done
-[ -n "$got" ] || fail "after the broadcast the channel no longer delivered: $(cat "$work/logs/channel.log")"
+[ -n "$got" ] || fail "after the broadcast the channel no longer delivered:$(logs)"
 
 pass "xymond_channel survives a broadcast to two locator workers, and keeps delivering"
