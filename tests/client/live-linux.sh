@@ -15,7 +15,8 @@
 #   - [df] is a df report, under a header naming the "Mounted on" column, and
 #     not a collection that failed;
 #   - [inode] is not a collection that failed either: nothing, or a report
-#     under a header naming "IFree", which the server reads it by;
+#     under a header naming the free column the server reads it by -- "IFree",
+#     or BusyBox df -i's "Available", which a 4.3.32 server maps (#1059);
 #   - [ps] is a listing whose header names the command column "CMD", which is
 #     the word the server finds it by, with at least one process under it.
 #
@@ -56,8 +57,10 @@ assert_not_contains "df exited" "$inode" \
 	"this host's df refused what the client asked of it for the inode report"
 [ -z "$inode" ] || case $inode in
 	*"every filesystem excluded"*) ;;
-	*) assert_contains "IFree" "$(sed -n 1p <<<"$inode")" \
-		"[inode] is not headed as the server reads an inode report: $(sed -n 1,2p <<<"$inode")" ;;
+	*) case $(sed -n 1p <<<"$inode") in
+		*IFree*|*Available*) ;;  # GNU df -i, or BusyBox's, which a 4.3.32 server maps (#1059)
+		*) fail "[inode] is not headed by a free column the server reads: $(sed -n 1,2p <<<"$inode")" ;;
+	   esac ;;
 esac
 case $df in
 	*"every filesystem excluded"*) nofs=yes ;;
