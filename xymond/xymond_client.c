@@ -813,12 +813,13 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 }
 
 void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
-		      void *hinfo, char *fromline, char *timestr, 
-		      char *freehdr, char *capahdr, char *mnthdr, char *dfstr)
+		      void *hinfo, char *fromline, char *timestr,
+		      char *freehdr, char *usedhdr, char *capahdr, char *mnthdr, char *dfstr)
 {
 	int inodecolor = COL_GREEN;
 
 	int freecol = -1;
+	int usedcol = -1;
 	int capacol = -1;
 	int mntcol  = -1;
 	char *p, *bol, *nl;
@@ -849,11 +850,18 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 			p = strdup(bol);
 			freecol = selectcolumn(p, freehdr);
 			strcpy(p, bol);
+			usedcol = selectcolumn(p, usedhdr);
+			strcpy(p, bol);
 			capacol = selectcolumn(p, capahdr);
 			strcpy(p, bol);
 			mntcol = selectcolumn(p, mnthdr);
 			xfree(p);
 			dbgprintf("Inode check: header '%s', columns %d and %d\n", bol, freecol, capacol, mntcol);
+			/* Normalise to the canonical inode layout the shared disk RRD
+			 * reads by position (used=col 2, pct=col 4, mount=col 5): a
+			 * client may send df -i in any column order, read here by name
+			 * and re-emitted in order for each row below. */
+			addtobuffer(dfstr_filtered, "Filesystem itotal iused ifree %iused Mounted on\n");
 		}
 		else {
 			char *fsname = NULL, *levelstr = NULL;
@@ -966,14 +974,30 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 					addtobuffer(monmsg, "' column\n");
 					addalertgroup(group);
 				}
+
+				if (!ignored) {
+					/* Re-emit in the canonical column order the shared disk
+					 * RRD reads by position (used=col 2, pct=col 4, mount=col
+					 * 5), so a client may send df -i in any order. getcolumn()
+					 * is destructive: copy each field before the next read.
+					 * itotal = iused + ifree, or "-" where there is no limit. */
+					char *q = strdup(bol), *cv;
+					char *cdev, *ciu, *cif, *cpc, *cmp, citot[32], crow[1200];
+					cv = getcolumn(q, 0);                                cdev = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (usedcol != -1) ? getcolumn(q, usedcol) : NULL; ciu  = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (freecol != -1) ? getcolumn(q, freecol) : NULL; cif  = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (capacol != -1) ? getcolumn(q, capacol) : NULL; cpc  = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (mntcol  != -1) ? getcolumn(q, mntcol)  : NULL; cmp  = strdup(cv ? cv : "-");
+					xfree(q);
+					if ((strcmp(ciu, "-") == 0) || (strcmp(cif, "-") == 0)) strcpy(citot, "-");
+					else snprintf(citot, sizeof(citot), "%ld", atol(ciu) + atol(cif));
+					snprintf(crow, sizeof(crow), "%s %s %s %s %s %s\n", cdev, citot, ciu, cif, cpc, cmp);
+					addtobuffer(dfstr_filtered, crow);
+					xfree(cdev); xfree(ciu); xfree(cif); xfree(cpc); xfree(cmp);
+				}
 			}
 
 			xfree(p);
-		}
-
-		if (!ignored) {
-			addtobuffer(dfstr_filtered, bol);
-			addtobuffer(dfstr_filtered, "\n");
 		}
 		if (nl) { *nl = '\n'; bol = nl+1; } else bol = NULL;
 	}

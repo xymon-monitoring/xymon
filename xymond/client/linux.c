@@ -189,13 +189,14 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	inodestr = linux_df_unwrap(inodestr);
 	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Available", "Capacity|Use%", "Mounted", dfstr);
 	/*
-	 * GNU df -i heads its columns "IFree" and "IUse%", with or without -P.
-	 * BusyBox df -i heads them as it does the blocks, "Available" and "Use%"
-	 * or "Capacity", after a column it calls "Inodes". That column is what
-	 * tells its inode report from a block report sent in this section by
-	 * mistake, which stays refused. Its names are asked for only where the
-	 * header has "Inodes" and none of GNU's "IUsed", "IFree" and "IUse%": a
-	 * GNU report short of one of its columns is still told which one.
+	 * GNU df -i heads its columns "IUsed", "IFree" and "IUse%", with or without
+	 * -P. BusyBox df -i heads them as it does the blocks, "Used", "Available"
+	 * and "Use%" or "Capacity", after a column it calls "Inodes". That column
+	 * is what tells its inode report from a block report sent in this section
+	 * by mistake, which stays refused. Its names are asked for only where the
+	 * header has "Inodes" and none of GNU's "IUsed", "IFree" and "IUse%": a GNU
+	 * report short of one of its columns is still told which one. The server
+	 * reads the used column too now, to reshape the report (#1066).
 	 */
 	if (linux_inode_is_busybox(inodestr)) {
 		/*
@@ -203,12 +204,12 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 		 * reads the shipped client's column names off the one call that
 		 * spells them out, which is the other one.
 		 */
-		char *bbfree = "Available", *bbuse = "Capacity|Use%", *bbmount = "Mounted";
+		char *bbfree = "Available", *bbused = "Used", *bbuse = "Capacity|Use%", *bbmount = "Mounted";
 
-		unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, bbfree, bbuse, bbmount, inodestr);
+		unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, bbfree, bbused, bbuse, bbmount, inodestr);
 	}
 	else
-		unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "IFree", "IUse%", "Mounted", inodestr);
+		unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "IFree", "IUsed", "IUse%", "Mounted", inodestr);
 	if (dfstr) xfree(dfstr);
 	if (inodestr) xfree(inodestr);
 	/*
