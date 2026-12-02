@@ -1,0 +1,13 @@
+solaris -- the ZFS "Available" disk column is read on Solaris 11
+----------------------------------------------------------------
+
+On Solaris 11 with a ZFS root the client runs "df -F zfs -k", which heads
+the free-space column "Available"; traditional UFS "df -k" heads it
+"avail". The server's Solaris disk handler looked only for "avail", so on
+a ZFS-root host it found no free column: a disk rule in units (DISK ... U)
+could not be checked and turned the filesystem yellow, and the free-space
+figure was lost. Percent rules were unaffected, since the capacity column
+is "Capacity" either way, which is why it went unnoticed.
+
+The handler now accepts "avail" and "Available", as the Darwin handler
+already does for its column. No action is needed on upgrade.
