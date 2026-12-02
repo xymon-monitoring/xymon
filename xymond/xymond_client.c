@@ -546,6 +546,28 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 }
 
 
+/*
+ * A column name as a status shows it. A handler may give alternatives for
+ * one column, "Capacity|Use%"; what a reader is told to look for is
+ * "Capacity or Use%". Several are in use within one line, hence the buffers
+ * taken in turn. The log lines keep the name as the handler wrote it.
+ */
+static char *hdrnames(char *hdr)
+{
+	static char bufs[4][128];
+	static int next = 0;
+	char *buf = bufs[next], *out = buf, *end = buf + sizeof(bufs[0]) - 5;
+
+	next = (next + 1) % 4;
+	for (; *hdr && (out < end); hdr++) {
+		if (*hdr == '|') { memcpy(out, " or ", 4); out += 4; }
+		else *out++ = *hdr;
+	}
+	*out = '\0';
+
+	return buf;
+}
+
 void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		      void *hinfo, char *fromline, char *timestr, 
 		      char *freehdr, char *capahdr, char *mnthdr, char *dfstr)
@@ -689,7 +711,7 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 					addtobuffer(monmsg, "&yellow ");
 					addtobuffer(monmsg, fsname);
 					addtobuffer(monmsg, " is checked in units free, and the report has no '");
-					addtobuffer(monmsg, freehdr);
+					addtobuffer(monmsg, hdrnames(freehdr));
 					addtobuffer(monmsg, "' column\n");
 					addalertgroup(group);
 				}
@@ -721,7 +743,7 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		/* If this happens, we havent found our headers so no filesystems have been processed */
 		diskcolor = COL_YELLOW;
 		snprintf(msgline, sizeof(msgline), "&red Expected strings (%s and %s) not found in df output\n",
-			capahdr, mnthdr);
+			hdrnames(capahdr), hdrnames(mnthdr));
 		addtobuffer(monmsg, msgline);
 
 		errprintf("Host %s (%s) sent incomprehensible disk report - missing columnheaders '%s' and '%s'\n",
@@ -731,7 +753,7 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		/* The mount column was found, the capacity column was not: no
 		   filesystem has been checked either */
 		diskcolor = COL_YELLOW;
-		snprintf(msgline, sizeof(msgline), "&red Expected string (%s) not found in df output\n", capahdr);
+		snprintf(msgline, sizeof(msgline), "&red Expected string (%s) not found in df output\n", hdrnames(capahdr));
 		addtobuffer(monmsg, msgline);
 
 		errprintf("Host %s (%s) sent incomprehensible disk report - missing columnheader '%s'\n",
@@ -940,7 +962,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 					addtobuffer(monmsg, " --> ");
 					addtobuffer(monmsg, fsname);
 					addtobuffer(monmsg, " is checked in units free, and the report has no '");
-					addtobuffer(monmsg, freehdr);
+					addtobuffer(monmsg, hdrnames(freehdr));
 					addtobuffer(monmsg, "' column\n");
 					addalertgroup(group);
 				}
@@ -973,7 +995,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 			/* If this happens, we havent found our headers so no filesystems have been processed */
 			inodecolor = COL_YELLOW;
 			snprintf(msgline, sizeof(msgline), "&red Expected strings (%s and %s) not found in df output\n",
-				capahdr, mnthdr);
+				hdrnames(capahdr), hdrnames(mnthdr));
 			addtobuffer(monmsg, msgline);
 	
 			errprintf("Host %s (%s) sent incomprehensible inode report - missing columnheaders '%s' and '%s'\n%s\n",
@@ -984,7 +1006,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 		/* The mount column was found, the capacity column was not: no
 		   filesystem has been checked either */
 		inodecolor = COL_YELLOW;
-		snprintf(msgline, sizeof(msgline), "&red Expected string (%s) not found in df output\n", capahdr);
+		snprintf(msgline, sizeof(msgline), "&red Expected string (%s) not found in df output\n", hdrnames(capahdr));
 		addtobuffer(monmsg, msgline);
 
 		errprintf("Host %s (%s) sent incomprehensible inode report - missing columnheader '%s'\n%s\n",
@@ -1264,7 +1286,8 @@ void unix_procs_report(char *hostname, char *clientclass, enum ostype_t os,
 	}
 	else {
 		pscolor = COL_YELLOW;
-		snprintf(msgline, sizeof(msgline), "&yellow Expected string %s not found in ps output header\n", cmdhdr);
+		if (altcmdhdr) snprintf(msgline, sizeof(msgline), "&yellow Expected string %s or %s not found in ps output header\n", cmdhdr, altcmdhdr);
+		else snprintf(msgline, sizeof(msgline), "&yellow Expected string %s not found in ps output header\n", cmdhdr);
 		addtobuffer(monmsg, msgline);
 	}
 
