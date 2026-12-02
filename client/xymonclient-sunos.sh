@@ -54,16 +54,18 @@ for fst in $FSTYPES; do
   esac
 done
 
-# This only works for ufs filesystems
+# This only works for ufs filesystems. Send df -i as it prints: Solaris df -o i
+# and /usr/ucb/df -i both name the columns "iused ifree %iused Mounted on", which
+# the server reads by name and reshapes to its canonical layout -- so the client
+# no longer reorders them here. On a ZFS-only host df -o i is empty and the
+# section stays empty.
 echo "[inode]"
-(if test -x /usr/ucb/df
+if test -x /usr/ucb/df
 then
    /usr/ucb/df -i
 else
    df -o i 2>/dev/null
-fi) | awk '
-NR<2{printf "%-20s %10s %10s %10s %10s %s\n", $1, "itotal", $2, $3, $4, $5}
-NR>=2{printf "%-20s %10d %10d %10d %10s %s\n", $1, $2+$3, $2, $3, $4, $5}'
+fi
 
 echo "[mount]"
 mount

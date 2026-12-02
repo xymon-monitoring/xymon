@@ -469,15 +469,14 @@ if emit_df disk Disk -k; then
 printf '%s\n' "$_out" | df_unwrap
 fi
 echo "[inode]"
-# Same failure guard. Drop filesystems with no inode accounting: OpenBSD df -i
-# reports these as itotal 0 (iused=ifree=0, %iused shown as 100%, NOT "-" as on
-# FreeBSD), so guard on the total (fields 6+7) rather than the %iused text -- a
-# 0-total row cannot run out of inodes and would otherwise read as 100% full.
+# Send df -i as it prints; the server reads iused/ifree/%iused/Mounted by name
+# and reshapes to its canonical layout, so the client no longer reorders here.
+# Still drop filesystems with no inode accounting: OpenBSD df -i reports these
+# as itotal 0 (iused=ifree=0, %iused shown as 100%, NOT "-" as on FreeBSD), so
+# guard on the total (fields 6+7) rather than the %iused text -- a 0-total row
+# cannot run out of inodes and would otherwise read as 100% full.
 if emit_df inode Inode -i; then
-printf '%s\n' "$_out" | df_unwrap | awk '
-NR<2{printf "%-20s %10s %10s %10s %10s %s\n", $1, "itotal", $6, $7, $8, $9}
-(NR>=2 && $6 == "-"){printf "%-20s %10s %10s %10s %10s %s\n", $1, "-", "-", "-", $8, $9}
-(NR>=2 && $6 != "-" && ($6 + $7) > 0){printf "%-20s %10d %10d %10d %10s %s\n", $1, $6+$7, $6, $7, $8, $9}'
+printf '%s\n' "$_out" | df_unwrap | awk 'NR<2 || $6 == "-" || ($6 + $7) > 0'
 fi
 echo "[mount]"
 mount
