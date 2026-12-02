@@ -103,6 +103,34 @@ static int tls_use_cert(SSL_CTX *ctx, char *certfn, char *keyfn, char *err, size
 	return 1;
 }
 
+#if OPENSSL_VERSION_NUMBER >= 0x10002000L
+#define XYMON_ALPN_AVAILABLE 1
+/*
+ * ALPN: advertise one protocol id on the report channel, so a later release
+ * can negotiate against it inside the TLS handshake -- the one point where the
+ * two sides agree before the push-only client speaks. It is reserved here, not
+ * acted on: the client offers it, the server selects it, nothing branches on
+ * the result yet. The id goes on the wire from the first TLS release and cannot
+ * be renamed later without becoming another legacy token. See #1068.
+ */
+static const unsigned char xymon_alpn[] = { 7, 'x', 'y', 'm', 'o', 'n', '/', '1' };
+
+/*
+ * Select the id when the client offers it; otherwise let the handshake go on
+ * with no ALPN (NOACK) -- never a fatal no_application_protocol alert, so a
+ * future client that drops this id still connects to this server.
+ */
+static int alpn_select(SSL *ssl, const unsigned char **out, unsigned char *outlen,
+		       const unsigned char *in, unsigned int inlen, void *arg)
+{
+	(void)ssl; (void)arg;
+	if (SSL_select_next_proto((unsigned char **)out, outlen, xymon_alpn, sizeof(xymon_alpn),
+				  in, inlen) == OPENSSL_NPN_NEGOTIATED)
+		return SSL_TLSEXT_ERR_OK;
+	return SSL_TLSEXT_ERR_NOACK;
+}
+#endif
+
 SSL_CTX *xymontls_server_ctx(char *certfn, char *keyfn, char *cafn, int requirecert, char *err, size_t errsz)
 {
 	SSL_CTX *ctx = tls_new_ctx(1);
@@ -132,6 +160,9 @@ SSL_CTX *xymontls_server_ctx(char *certfn, char *keyfn, char *cafn, int requirec
 		return NULL;
 	}
 
+#ifdef XYMON_ALPN_AVAILABLE
+	SSL_CTX_set_alpn_select_cb(ctx, alpn_select, NULL);
+#endif
 	return ctx;
 }
 
@@ -164,6 +195,9 @@ SSL_CTX *xymontls_client_ctx(char *cafn, char *certfn, char *keyfn, xymontls_ver
 		return NULL;
 	}
 
+#ifdef XYMON_ALPN_AVAILABLE
+	(void)SSL_CTX_set_alpn_protos(ctx, xymon_alpn, sizeof(xymon_alpn));
+#endif
 	return ctx;
 }
 
