@@ -25,7 +25,8 @@
 #   - [inode] is empty where that df has no -i, as on OpenWrt: nothing to
 #     check, not a collection that failed;
 #   - where it has -i, as on Alpine, [inode] holds its rows under the header
-#     GNU df writes, which is the one the server reads, remote set included;
+#     BusyBox df -i writes ("Available Capacity"); the server maps those names
+#     (#1059), so the client sends what the tool printed, not GNU's spelling;
 #   - what df said about the options it refused is not in the client's log;
 #   - a df that takes the options is called exactly as before, and once;
 #   - a df that fails for another reason is still a collection that failed,
@@ -250,8 +251,8 @@ assert_equal "" "$(section inode)" \
 # ---- [inode] from a df that has -i, under the header the server reads -------
 run_block BB_INODES=yes
 inode=$(section inode)
-assert_equal "Filesystem Inodes IUsed IFree IUse% Mounted on" "$(sed -n 1p <<<"$inode")" \
-	"[inode] is not headed as GNU df heads it, which is what the server reads it by"
+assert_equal "Filesystem Inodes Used Available Capacity Mounted on" "$(sed -n 1p <<<"$inode")" \
+	"[inode] is not headed as BusyBox df -i heads it; the server maps the names (#1059)"
 assert_contains "/dev/other 5000 50 4950 1% /tmp" "$inode" \
 	"the inode rows of a df that has -i did not arrive"
 assert_contains "/dev/other 5000 50 4950 1% /mnt/usb disk" "$inode" \

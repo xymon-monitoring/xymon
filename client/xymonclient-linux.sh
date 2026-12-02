@@ -528,7 +528,16 @@ run_df_named()
 	# free would turn red, for a filesystem that cannot run out of them.
 	[ "$_ninodes" != yes ] || _nrows=$(printf '%s\n' "$_nrows" | awk '$2 != 0')
 	[ -n "$_nrows" ] || return 0
-	df_named_header "$_ninodes"
+	# Send the header BusyBox df prints, not GNU's: the server maps the column
+	# names (#1059), the server-side reshape issue #1066 calls for, rather than
+	# the client rewriting them for an older server. Disk is "Capacity" either
+	# spelling (df_named_header); inode is BusyBox df -i's "Available Capacity",
+	# where GNU df -i says "IFree IUse%".
+	if [ "$_ninodes" = yes ]; then
+		echo "Filesystem Inodes Used Available Capacity Mounted on"
+	else
+		df_named_header no
+	fi
 	printf '%s\n' "$_nrows" | df_by_mountpoint
 }
 
