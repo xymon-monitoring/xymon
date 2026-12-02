@@ -64,7 +64,9 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
-	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "avail", "capacity", "Mounted", dfstr);
+	/* The free column is "avail" on UFS/traditional df -k, but "Available" on
+	 * Solaris 11 with a ZFS root (df -F zfs -k). Accept both, as darwin does. */
+	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "avail|Available", "capacity", "Mounted", dfstr);
 	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "ifree", "iused", "%iused", "Mounted", inodestr);
 	unix_procs_report(hostname, clienttype, os, hinfo, fromline, timestr, "CMD", "COMMAND", psstr);
 	unix_ports_report(hostname, clienttype, os, hinfo, fromline, timestr, 0, 1, 6, portsstr);

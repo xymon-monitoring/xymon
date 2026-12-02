@@ -69,11 +69,14 @@ FSF_ARGV_EXCLUDE_PSEUDO="-P -x $FSF_PSEUDO_TYPE"
 # exclude (sysfs, proc, overlay), the remote ones (nfs, nfs4, cifs -- all nodev,
 # which is why surfacing them needs INCLUDE_TYPES as well as DF_LOCAL_ONLY=no),
 # the real local filesystems that merely happen to be nodev and are included by
-# default (tmpfs, zfs), the never-excluded rootfs, and device-backed types.
+# default (tmpfs, zfs, jffs2, ubifs), the never-excluded rootfs, and
+# device-backed types.
 cat > "$TMP/proc.filesystems" <<'EOF'
 nodev	sysfs
 nodev	tmpfs
 nodev	zfs
+nodev	jffs2
+nodev	ubifs
 nodev	proc
 nodev	overlay
 nodev	fuse
@@ -139,6 +142,8 @@ assert_contains " -x squashfs " "$args" "including squashfs"
 assert_contains " -x fuse.snapfuse " "$args" "and the FUSE spelling snapd falls back to"
 assert_not_contains " -x tmpfs "  "$args" "tmpfs is nodev but real, and stays"
 assert_not_contains " -x zfs "    "$args" "so does zfs"
+assert_not_contains " -x jffs2 "  "$args" "jffs2 flash is nodev but real (an OpenWrt /overlay), and stays"
+assert_not_contains " -x ubifs "  "$args" "so does ubifs"
 assert_not_contains " -x rootfs " "$args" "rootfs is never excluded"
 assert_not_contains " -x ext4 "   "$args" "a device-backed type is not touched"
 

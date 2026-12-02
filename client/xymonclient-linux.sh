@@ -42,8 +42,13 @@ elif [ -f /etc/arch-release ]; then
 fi
 echo "[uptime]"
 uptime
-echo "[who]"
-who
+# Only where who exists: BusyBox (OpenWrt) ships none, and an absent who would
+# both error to the log and leave an empty [who] section. No section at all is
+# the honest report -- the host has no logged-in-user data to give.
+if command -v who >/dev/null 2>&1; then
+	echo "[who]"
+	who
+fi
 echo "[df]"
 # fs_mounts : one "TYPE<tab>MOUNTPOINT<tab>DEVICE" line per mount. Linux reads
 # /proc/mounts, which cannot block on a dead server and needs no fork; the BSD
@@ -92,12 +97,14 @@ esac
 # XYMONCLIENT_FS_INCLUDE_TYPES: whitespace-separated FS types to surface even
 # though they are flagged nodev and would otherwise be dropped. Defaults to the
 # real local filesystems that merely happen to be nodev: zfs (pools have no
-# single block device), virtiofs (VM-shared storage) and tmpfs (RAM-backed --
-# the noisy /run* tmpfs mounts are filtered server-side in analysis.cfg). Set
-# to "" to restore the historical "exclude every nodev type" behaviour, or add
-# remote types e.g. "nfs nfs4 ceph" (which also needs
-# XYMONCLIENT_FS_DF_LOCAL_ONLY=no, since df -l hides remote mounts).
-: "${XYMONCLIENT_FS_INCLUDE_TYPES=zfs virtiofs tmpfs}"
+# single block device), virtiofs (VM-shared storage), tmpfs (RAM-backed -- the
+# noisy /run* tmpfs mounts are filtered server-side in analysis.cfg), and jffs2
+# and ubifs (flash on an MTD/UBI device -- an OpenWrt router's writable
+# /overlay, the one filesystem on it that fills up). Set to "" to restore the
+# historical "exclude every nodev type" behaviour, or add remote types e.g.
+# "nfs nfs4 ceph" (which also needs XYMONCLIENT_FS_DF_LOCAL_ONLY=no, since df -l
+# hides remote mounts).
+: "${XYMONCLIENT_FS_INCLUDE_TYPES=zfs virtiofs tmpfs jffs2 ubifs}"
 if [ -n "$XYMONCLIENT_FS_INCLUDE_TYPES" ]; then
 	# Exact token comparison -- a type is matched literally, never as a
 	# regex/glob, so e.g. "fuse.sshfs" cannot collide with another token.
@@ -156,7 +163,8 @@ esac
 # XYMONCLIENT_FS_REMOTE_HARDBLOCK_TYPES: the df types whose stat() hard-blocks
 # when the server is unreachable. Shipped as a built-in list so no site has to
 # maintain one; assign the variable to override it. Only consulted with
-# DF_LOCAL_ONLY=no, since df -l keeps these mounts out entirely.
+# DF_LOCAL_ONLY=no, since df -l keeps these mounts out entirely -- and by
+# run_df_named, for a df that has no -l to keep them out.
 : "${XYMONCLIENT_FS_REMOTE_HARDBLOCK_TYPES=nfs nfs4 cifs smb3 ceph glusterfs fuse.glusterfs lustre afs}"
 DFPROBEDIR="${XYMONTMP:-/tmp}"
 
@@ -356,11 +364,184 @@ df_sentinel()
 	fi
 	wait "$_pid"; _rc=$?
 	rm -f "$_pidf"
-	if [ "$_rc" -ne 0 ]; then rm -f "$_probe"; return 124; fi
+	# A df that failed is unavailable, whatever it printed. The exception is a
+	# tag ending in "-named": that caller named local mount points, where a df
+	# that could not read one of them still answered for the others. Not one
+	# ended by a signal, nor one whose output does not end with its line: a df
+	# that could not write, on a full $XYMONTMP, exits non-zero as well, and
+	# what it left is cut short. By the tag, not a variable: nothing in the
+	# client's environment can turn it on for the remote set, where a row left
+	# out reads as a healthy filesystem.
+	if [ "$_rc" -ne 0 ]; then
+		case "$_tag" in
+			*-named)
+				if [ "$_rc" -ge 128 ] || [ ! -s "$_probe" ] || [ -n "$(tail -c 1 "$_probe")" ]; then
+					rm -f "$_probe"; return 124
+				fi
+				;;
+			*) rm -f "$_probe"; return 124 ;;
+		esac
+	fi
 	sed -e '1d' "$_probe"; rm -f "$_probe"
 	return 0
 }
 # END SHARED df_sentinel
+
+# opt_refused TOOL STDERR : true when what TOOL wrote is a BusyBox applet
+# refusing an option, "TOOL: unrecognized option: l" or "TOOL: invalid option
+# -- 'l'", first thing on its stderr. An applet that refuses an option has
+# done nothing else. The word "option" anywhere is not enough: a df that
+# printed its rows and then failed on /mnt/options would match.
+opt_refused()
+{
+	case $2 in
+		"$1: unrecognized option"*|"$1: invalid option"*) return 0 ;;
+	esac
+	return 1
+}
+
+# df_filtered ARGS... : df with the options that filter the mount list, -l
+# and -x. Status 64 when this df refuses an option, which BusyBox df does for
+# both: it then printed nothing, and what it said is not passed on, since
+# run_df_named answers instead. Any other complaint goes to stderr once df has
+# finished, with df's own status -- but for a 64 of df's own, sent on as 1,
+# since 64 is the answer kept for a refusal.
+# Known from what df says, not from a probe run beforehand: a df that takes the
+# options is called once, exactly as before.
+df_filtered()
+{
+	{ _dferr=$(df "$@" 2>&1 >&3 3>&-); _dfrc=$?; } 3>&1
+	if [ "$_dfrc" -ne 0 ] && opt_refused df "$_dferr"; then
+		return 64
+	fi
+	[ -z "$_dferr" ] || printf '%s\n' "$_dferr" >&2
+	[ "$_dfrc" -eq 64 ] && return 1
+	return "$_dfrc"
+}
+
+# df_by_mountpoint : df rows on stdin, one row per mount point on stdout. A df
+# without -l answers for the filesystem a path is on, by the first mount it
+# finds of that device: two mount points of one device come back as one mount
+# point twice. Once is what there is to report. By mount point, what follows
+# the fifth column as it is written: the two answers are two readings, and on
+# a filesystem being written their figures can differ. A row short of six
+# columns has no mount point to go by and is passed on as it came.
+df_by_mountpoint()
+{
+	awk '{
+		if (NF < 6) { print; next }
+		k = $0
+		for (i = 1; i <= 5; i++) sub(/^[ \t]*[^ \t]+[ \t]+/, "", k)
+		if (!(k in seen)) { seen[k] = 1; print }
+	}'
+}
+
+# df_named_header INODEFLAG : the header run_df_named's rows go under.
+df_named_header()
+{
+	if [ "$1" = yes ]; then
+		echo "Filesystem Inodes IUsed IFree IUse% Mounted on"
+	else
+		echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+	fi
+}
+
+# run_df_named INODEFLAG : the same rows from a df that has neither -l nor -x.
+# The filter those options apply is applied here, on the mount list: the mount
+# points left are named to df, the excluded types and the hard-blocking ones
+# are not. A device that only looks remote is not sorted out, as -l does; the
+# types are what this client is told about.
+#
+# Naming a mount point does not keep such a df away from the others: BusyBox
+# df stat()s every mount listed before the one it was given. And the types are
+# all this client knows of a mount: a remote one whose type is not in the
+# hard-blocking list is named with the rest. So this df always runs behind the
+# sentinel, as the remote set does, and one that does not answer is a
+# collection that failed, not a client that hangs. A df that could not read
+# one mount point, under a directory closed to this user, exits non-zero and
+# has answered for the others: the "-named" tags make the sentinel keep those
+# rows.
+#
+# The inode report needs -i, which BusyBox df has on some builds (Alpine) and
+# not on others (OpenWrt). Its usage line is asked, "df [-PkmhTai] ...": that
+# touches no filesystem, where trying -i behind the sentinel could not tell a
+# df that refused it from one that did not answer. Status 65 without -i: an
+# empty section is then a host with no inode data, which is what it is.
+# Where it has -i, such a df heads the columns "Used", "Available" and
+# "Capacity"; the header GNU df writes is sent in its place, since that is
+# the one the server reads an inode report by.
+run_df_named()
+{
+	_nopt=""; _ntag=disk-named; _ninodes="$1"
+	if [ "$1" = yes ]; then
+		case $(df --help 2>&1 | sed -n 's/^Usage: df \[-\([A-Za-z]*\)\].*/\1/p') in
+			*i*) ;;
+			*) return 65 ;;
+		esac
+		_nopt=-i; _ntag=inode-named
+	fi
+	_nm=$(fs_mounts) || return 1
+	_nkeep=$(printf '%s\n' "$_nm" | awk -F'\t' -v excl="$EXCLUDES" -v hard="$XYMONCLIENT_FS_REMOTE_HARDBLOCK_TYPES" '
+		BEGIN {
+			n = split(excl, a, /[ \t]+/); for (i = 1; i <= n; i++) x[a[i]] = 1
+			m = split(hard, b, /[ \t]+/); for (i = 1; i <= m; i++) h[b[i]] = 1
+		}
+		# A mount point is what its last mount is: one of a kept type under
+		# one of an excluded or hard-blocking type is not named, since df
+		# would answer for the one on top.
+		!($2 in last) { order[++n2] = $2 }
+		{ last[$2] = $1 }
+		END {
+			for (i = 1; i <= n2; i++) {
+				t = last[order[i]]
+				if (!(t in x) && !(t in h)) print order[i]
+			}
+		}')
+	[ -n "$_nkeep" ] || return 1
+	case $- in *f*) _ng=no ;; *) _ng=yes; set -f ;; esac
+	_noifs=$IFS; IFS='
+'
+	set -- -P $_nopt
+	# Split on newline only, as for the remote set in run_df.
+	# shellcheck disable=SC2086
+	for _m in $_nkeep; do set -- "$@" "$_m"; done
+	IFS=$_noifs
+	[ "$_ng" = yes ] && set +f
+
+	# The sentinel hands back the rows without their header, and nothing of
+	# what df said. Such a df writes a row for each operand it could read: fewer
+	# rows than operands is a mount point left out of the report, which the
+	# server cannot tell from one that is not there. Said in the client's log,
+	# then, since which one it was is not known here.
+	_nasked=$(($# - 1)); [ -z "$_nopt" ] || _nasked=$((_nasked - 1))
+	if ! _nrows=$(df_sentinel "$_ntag" "$@"); then
+		# A df that failed, one that did not answer in time, one still out
+		# from an earlier run, a $XYMONTMP the probe cannot use: the sentinel
+		# does not say which, and "df exited 124" names none of them.
+		echo "xymonclient-linux: no usable answer from the df probe $DFPROBEDIR/df-probe-$_ntag: df failed, did not answer in time, is still out from an earlier run, or that directory cannot be written to" >&2
+		return 124
+	fi
+	[ -n "$_nrows" ] || return 1
+	_ngot=$(printf '%s\n' "$_nrows" | grep -c .)
+	[ "$_ngot" -ge "$_nasked" ] || echo "xymonclient-linux: df wrote $_ngot rows for the $_nasked mount points it was given; the others are not in this report" >&2
+	# Where a filesystem has no inode count at all, GNU df writes "-" for its
+	# figures, and such a row is taken out further down. This df writes 0 for
+	# each, and "0%": a row that would be graphed, and that a rule in inodes
+	# free would turn red, for a filesystem that cannot run out of them.
+	[ "$_ninodes" != yes ] || _nrows=$(printf '%s\n' "$_nrows" | awk '$2 != 0')
+	[ -n "$_nrows" ] || return 0
+	# Send the header BusyBox df prints, not GNU's: the server maps the column
+	# names (#1059), the server-side reshape issue #1066 calls for, rather than
+	# the client rewriting them for an older server. Disk is "Capacity" either
+	# spelling (df_named_header); inode is BusyBox df -i's "Available Capacity",
+	# where GNU df -i says "IFree IUse%".
+	if [ "$_ninodes" = yes ]; then
+		echo "Filesystem Inodes Used Available Capacity Mounted on"
+	else
+		df_named_header no
+	fi
+	printf '%s\n' "$_nrows" | df_by_mountpoint
+}
 
 # run_df INODEFLAG : emit df -P output (header + rows). With DF_LOCAL_ONLY=no
 # the local and remote sets are collected separately, so a wedged remote server
@@ -368,6 +549,7 @@ df_sentinel()
 run_df()
 {
 	DFINODES="$1"
+	_nohdr=no; _named=no
 	set -- -P
 	[ "$DFINODES" = yes ] && set -- "$@" -i
 
@@ -381,8 +563,13 @@ run_df()
 	[ "$DFRESTOREGLOB" = yes ] && set +f
 
 	if [ "$DFLOCALONLY" = yes ]; then
-		df "$@" -l
-		return
+		df_filtered "$@" -l
+		_frc=$?
+		[ "$_frc" -eq 64 ] || return "$_frc"
+		run_df_named "$DFINODES"
+		_frc=$?
+		[ "$_frc" -eq 65 ] && return 0
+		return "$_frc"
 	fi
 
 	# Everything that cannot hard-block, in one plain df. -x filters the mount
@@ -411,10 +598,26 @@ run_df()
 		for t in $XYMONCLIENT_FS_REMOTE_HARDBLOCK_TYPES; do
 			set -- "$@" -x "$t"
 		done
-		df "$@"
+		df_filtered "$@"
 	)
 	_prc=$?
 	[ "$_pg" = yes ] && set +f
+	if [ "$_prc" -eq 64 ]; then
+		# This df has no -x: the local rows come from run_df_named, and the
+		# remote set below is named to df without the exclusions it would
+		# refuse. Where it has no -i either, there is no inode report at all.
+		_plain=$(run_df_named "$DFINODES")
+		_prc=$?
+		[ "$_prc" -eq 65 ] && return 0
+		# It did not answer. The remote set is not tried after it: that would
+		# be a second df left behind for one report, and a second budget.
+		[ "$_prc" -eq 124 ] && return 124
+		_named=yes
+		set -- -P
+		[ "$DFINODES" = yes ] && set -- "$@" -i
+		# No local row: the remote rows below still need a header over them.
+		[ -n "$_plain" ] || _nohdr=yes
+	fi
 	[ -n "$_plain" ] && printf '%s\n' "$_plain"
 
 	# Remote set: pick the hard-blocking mounts out of /proc/mounts (reading it
@@ -435,6 +638,7 @@ run_df()
 		}
 		($1 in t) && !($1 in x) { print $2 }')
 	[ -n "$_rm" ] || return $_prc
+	[ "${_nohdr:-}" = yes ] && df_named_header "$DFINODES"
 
 	case $- in *f*) _rg=no ;; *) _rg=yes; set -f ;; esac
 	_oifs=$IFS; IFS='
@@ -470,6 +674,8 @@ run_df()
 				if (n > 1) { d = dp[1]; for (j = 2; j <= n; j++) d = d "\\040" dp[j] }
 				printf "%s - - - 100%% %s\n", d, $0
 			}'
+	elif [ "$_named" = yes ]; then
+		printf '%s\n' "$_rout" | df_by_mountpoint
 	else
 		printf '%s\n' "$_rout"
 	fi
@@ -534,10 +740,13 @@ emit_df()
 	printf '%s\n' "$DFOUT" | sed -e '/^[^ 	][^ 	]*$/{
 N
 s/[ 	]*\n[ 	]*/ /
-}' -e "s&^rootfs&${ROOTFS}&" \
+}' -e "s&^rootfs&${ROOTFS:-rootfs}&" \
 	| awk -v ino="$1" 'NR == 1 || ino != "yes" || $5 != "-"'
 }
-ROOTFS=`readlink -m /dev/root`
+# Empty where readlink has no -m, as on BusyBox: the row then keeps the name
+# df gave it. Substituting nothing took the device column out of the row and
+# moved every figure one column to the left.
+ROOTFS=`readlink -m /dev/root 2>/dev/null`
 emit_df no Disk
 echo "[inode]"
 emit_df yes Inode
@@ -550,7 +759,10 @@ echo "[ifconfig]"
 echo "[route]"
 netstat -rn
 echo "[netstat]"
-netstat -s
+# BusyBox netstat has no -s; the section is then empty, without its usage
+# text in the client's log at every run. Anything else netstat says is kept.
+{ _nserr=$(netstat -s 2>&1 >&3 3>&-); } 3>&1
+opt_refused netstat "$_nserr" || [ -z "$_nserr" ] || printf '%s\n' "$_nserr" >&2
 echo "[ports]"
 # For some reason, the option for Wide/unTrimmed display of IPs
 # changed in netstat versions and no one provided backwards compat,
@@ -562,7 +774,19 @@ echo "[ifstat]"
 # Report mdstat data if it exists
 if test -r /proc/mdstat; then echo "[mdstat]"; cat /proc/mdstat; fi
 echo "[ps]"
-ps -Aww f -o pid,ppid,user,start,state,pri,pcpu,time:12,pmem,rsz:10,vsz:10,cmd
+# BusyBox ps takes none of these options and says so without listing anything:
+# its own listing is sent then, "ww" because one "w" stops at 132 columns on
+# some builds. It heads the command column "COMMAND", and the server finds
+# that column by the word "CMD" and where it starts, so the heading is
+# rewritten in place. A ps that fails otherwise says so as before.
+# "exec": a shell that forks for the substitution is in the listing a second
+# time, one process more of this script than there is.
+{ _pserr=$(exec ps -Aww f -o pid,ppid,user,start,state,pri,pcpu,time:12,pmem,rsz:10,vsz:10,cmd 2>&1 >&3 3>&-); } 3>&1
+if opt_refused ps "$_pserr"; then
+	ps ww | sed -e '1s/COMMAND/CMD/'
+elif [ -n "$_pserr" ]; then
+	printf '%s\n' "$_pserr" >&2
+fi
 if command -v dpkg >/dev/null 2>&1; then
 	echo "[dpkg]"
 	COLUMNS=200 dpkg -l | awk '/^..  / { print $1 " " $2 " " $3 }'
