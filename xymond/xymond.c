@@ -7406,9 +7406,14 @@ int main(int argc, char *argv[])
 				 * could use -- but the connection timeouts still run, once
 				 * a second, or a silent connection would outlive its
 				 * IDLE_FIRSTBYTE on a server with no other traffic.
+				 *
+				 * A second of gettimer()'s clock, the one conn_cleanup()
+				 * compares the deadlines on: counted on the wall clock,
+				 * the check came up to a second after a deadline had
+				 * passed, and not at all while that clock stood still.
 				 */
 				static time_t lastcleanup = 0;
-				time_t tnow = getcurrenttime(NULL);
+				time_t tnow = gettimer();
 
 				if (tnow != lastcleanup) {
 					lastcleanup = tnow;

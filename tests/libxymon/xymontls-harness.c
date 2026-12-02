@@ -7,6 +7,7 @@
  * with contexts made by the library, and prints what each side saw:
  *
  *   server: ok | refused
+ *   alpn: ID | - | unsupported  (the ALPN id the handshake negotiated, server side)
  *   client: ok | refused
  *   name NAME: 1 | 0          (xymontls_peer_has_name on the server side)
  *
@@ -27,6 +28,10 @@
 
 #include "config.h"
 #include "xymontls.h"
+
+#if OPENSSL_VERSION_NUMBER >= 0x10002000L
+#define XYMON_HARNESS_ALPN 1
+#endif
 
 static char *dir;
 static char path[8][1024];
@@ -93,6 +98,15 @@ int main(int argc, char **argv)
 	else
 		cctx = must(xymontls_client_ctx(f("ca.pem"), NULL, NULL, verify, err, sizeof(err)), err);
 
+#ifdef XYMON_HARNESS_ALPN
+	/* Replace the library's ALPN offer with a foreign id, to drive the server's
+	   no-match path: the handshake must still complete, with no protocol chosen. */
+	if (strcmp(c, "alpn-foreign") == 0) {
+		static const unsigned char other[] = { 6, 'o', 't', 'h', 'e', 'r', '1' };
+		SSL_CTX_set_alpn_protos(cctx, other, sizeof(other));
+	}
+#endif
+
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) { perror("socketpair"); return 2; }
 	fflush(stdout);
 	if ((pid = fork()) == 0) {
@@ -109,6 +123,17 @@ int main(int argc, char **argv)
 	SSL_set_fd(ssl, sv[0]);
 	if ((SSL_accept(ssl) == 1) && (SSL_read(ssl, err, 1) == 1)) {
 		printf("server: ok\n");
+#ifdef XYMON_HARNESS_ALPN
+		{
+			const unsigned char *ap = NULL;
+			unsigned int al = 0;
+			SSL_get0_alpn_selected(ssl, &ap, &al);
+			if (al) printf("alpn: %.*s\n", (int)al, ap);
+			else printf("alpn: -\n");
+		}
+#else
+		printf("alpn: unsupported\n");
+#endif
 		for (i = 0; names[i]; i++) printf("name %s: %d\n", names[i], xymontls_peer_has_name(ssl, names[i]));
 		SSL_write(ssl, "y", 1);
 	}

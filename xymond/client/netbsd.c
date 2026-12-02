@@ -36,7 +36,7 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	char fromline[1024];
 
-	sprintf(fromline, "\nStatus message received from %s\n", sender);
+	snprintf(fromline, sizeof(fromline), "\nStatus message received from %s\n", sender);
 
 	splitmsg(clientdata);
 
@@ -62,7 +62,7 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	   way. The "Avail" asked for until 4.3.31 never matched anything, and no
 	   alternative is listed because no older spelling was ever sent. */
 	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Available", "Capacity", "Mounted", dfstr);
-	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "ifree", "%iused", "Mounted", inodestr);
+	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "ifree|iAvail", "iused", "%iused|%iCap", "Mounted", inodestr);
 	unix_procs_report(hostname, clienttype, os, hinfo, fromline, timestr, "COMMAND", NULL, psstr);
 	unix_ports_report(hostname, clienttype, os, hinfo, fromline, timestr, 3, 4, 5, portsstr);
 

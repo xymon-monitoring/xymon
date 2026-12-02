@@ -465,12 +465,12 @@ if emit_df disk Disk -P; then
 fi
 echo "[inode]"
 if emit_df inode Inode -i zfs; then
-    printf '%s\n' "$_out" | df_unwrap | awk '
-NR == 1 { print "Filesystem itotal iused ifree %iused Mounted on"; next }
-$6 == "-" { printf "%s %s %s %s %s %s\n", $1, "-", "-", "-", $8, $9; next }
-($6 + $7) <= 0 { next }
-{ printf "%s %d %d %d %s %s\n", $1, $6+$7, $6, $7, $8, $9 }
-'
+    # Send df -i as NetBSD prints it (columns iUsed iAvail %iCap). The server
+    # reads them by name and reshapes to its canonical layout. Still drop a
+    # filesystem with no inode accounting: NetBSD reports it as a 0 total
+    # (iUsed=iAvail=0), which would otherwise read as 100% full; keep the "-"
+    # marker rows.
+    printf '%s\n' "$_out" | df_unwrap | awk 'NR<2 || $6 == "-" || ($6 + $7) > 0'
 fi
 echo "[mount]"
 mount

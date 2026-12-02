@@ -106,13 +106,15 @@ assert_contains "zfs" "$inode_args" "the inode report adds the zfs exclusion"
 assert_not_contains "tmpfs" "$inode_args" \
 	"NetBSD tmpfs inode counts are real and stay reportable"
 
-# The raw df -i columns are rewritten into the layout the shared server parser
-# reads, with itotal computed as iUsed + iAvail.
+# The client sends df -i as NetBSD prints it (columns iUsed iAvail %iCap); the
+# server reads them by name and reshapes. fsf_contract above already checked the
+# server looks for names this header carries; here, that the client no longer
+# reshapes -- it passes NetBSD's own column names through.
 inode_section=$(fsf_section "$out" inode)
-assert_contains "Filesystem itotal iused ifree %iused Mounted on" "$inode_section" \
-	"the inode output exposes the shared parser's columns"
-assert_contains "/dev/ld0a 259070 41013 218057 15% /" "$inode_section" \
-	"the inode output normalises NetBSD's df values"
+assert_contains "iUsed iAvail %iCap" "$inode_section" \
+	"the client sends NetBSD's native inode columns, not a reshaped layout"
+assert_contains "/dev/ld0a" "$inode_section" \
+	"the local filesystem's inode row is present"
 
 server_source=$(<"$SERVER")
 assert_contains 'inodestr = getdata("inode");' "$server_source" \

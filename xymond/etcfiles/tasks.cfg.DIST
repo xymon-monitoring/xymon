@@ -21,7 +21,7 @@
 	CMD xymond \
 		--restart=$XYMONTMP/xymond.chk --checkpoint-file=$XYMONTMP/xymond.chk --checkpoint-interval=600 \
 		--log=$XYMONSERVERLOGS/xymond.log \
-		--admin-senders=127.0.0.1,$XYMONSERVERIP \
+		--admin-senders=127.0.0.1,::1,$XYMONSERVERIP \
 		--store-clientlogs=!msgs
 	PIDFILE $XYMONRUNDIR/xymond.pid
 	SENDHUP

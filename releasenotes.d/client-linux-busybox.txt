@@ -8,8 +8,10 @@ no -l or -x and its ps takes none of the client's options; it had to be
 changed by hand to be of use. It now reports the disks by naming to df
 the mount points its filesystem settings leave, the inodes the same way
 where that df has -i (Alpine; not OpenWrt, where no inode report is
-sent), and BusyBox's own ps listing. A 4.3.31 server reads these reports
-as a current one does.
+sent), and BusyBox's own ps listing. A 4.3.31 server reads the disk and
+process reports as a current one does; the inode report goes out under
+BusyBox df -i's own header ("Available", "Capacity"), which a 4.3.32
+server maps and an older one marks yellow.
 
 Nothing to do, and nothing changes where df takes -l and -x. A host that
 ran a client changed by hand can go back to the shipped one; its disks

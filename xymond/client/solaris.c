@@ -38,7 +38,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	char fromline[1024];
 
-	sprintf(fromline, "\nStatus message received from %s\n", sender);
+	snprintf(fromline, sizeof(fromline), "\nStatus message received from %s\n", sender);
 
 	splitmsg(clientdata);
 
@@ -64,8 +64,10 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
-	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "avail", "capacity", "Mounted", dfstr);
-	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "ifree", "%iused", "Mounted", inodestr);
+	/* The free column is "avail" on UFS/traditional df -k, but "Available" on
+	 * Solaris 11 with a ZFS root (df -F zfs -k). Accept both, as darwin does. */
+	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "avail|Available", "capacity", "Mounted", dfstr);
+	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "ifree", "iused", "%iused", "Mounted", inodestr);
 	unix_procs_report(hostname, clienttype, os, hinfo, fromline, timestr, "CMD", "COMMAND", psstr);
 	unix_ports_report(hostname, clienttype, os, hinfo, fromline, timestr, 0, 1, 6, portsstr);
 
@@ -152,7 +154,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 		p = strchr(iostatdiskstr, '\n'); 
 		if (p) {
 			p++;
-			sprintf(msgline, "data %s.iostatdisk\n%s\n", commafy(hostname), osname(os));
+			snprintf(msgline, sizeof(msgline), "data %s.iostatdisk\n%s\n", commafy(hostname), osname(os));
 			addtobuffer(msg, msgline);
 			addtobuffer(msg, p);
 			combo_add(msg);

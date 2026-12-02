@@ -496,9 +496,10 @@ if [ -n "$FILESYSTEMS_INODE" ] || [ -n "$FILESYSTEMS_INODE_REMOTE" ]; then
 	   df -P -i / | head -1
 	 fi
 	 fs_guarded inode "-P -i" "$FILESYSTEMS_INODE_REMOTE") | awk '
-NR<2{printf "%-20s %10s %10s %10s %10s %s\n", $1, "itotal", $6, $7, $8, $9}
-(NR>=2 && $6 == "-") {printf "%-20s %10s %10s %10s %10s %s\n", $1, "-", "-", "-", $8, $9}
-(NR>=2 && $6 != "-" && $6>0) {printf "%-20s %10d %10d %10d %10s %s\n", $1, $6+$7, $6, $7, $8, $9}' )
+# Send df -P -i as it prints; the server reads iused/ifree/%iused/Mounted by
+# name and reshapes. Keep the no-limit marker rows (iused "-") and drop rows
+# whose iused (field 6) is zero or negative -- they cannot run out of inodes.
+NR<2 || $6 == "-" || $6 > 0' )
 	emit_df inode Inode
 fi
 

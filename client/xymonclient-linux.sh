@@ -42,8 +42,13 @@ elif [ -f /etc/arch-release ]; then
 fi
 echo "[uptime]"
 uptime
-echo "[who]"
-who
+# Only where who exists: BusyBox (OpenWrt) ships none, and an absent who would
+# both error to the log and leave an empty [who] section. No section at all is
+# the honest report -- the host has no logged-in-user data to give.
+if command -v who >/dev/null 2>&1; then
+	echo "[who]"
+	who
+fi
 echo "[df]"
 # fs_mounts : one "TYPE<tab>MOUNTPOINT<tab>DEVICE" line per mount. Linux reads
 # /proc/mounts, which cannot block on a dead server and needs no fork; the BSD
@@ -92,12 +97,14 @@ esac
 # XYMONCLIENT_FS_INCLUDE_TYPES: whitespace-separated FS types to surface even
 # though they are flagged nodev and would otherwise be dropped. Defaults to the
 # real local filesystems that merely happen to be nodev: zfs (pools have no
-# single block device), virtiofs (VM-shared storage) and tmpfs (RAM-backed --
-# the noisy /run* tmpfs mounts are filtered server-side in analysis.cfg). Set
-# to "" to restore the historical "exclude every nodev type" behaviour, or add
-# remote types e.g. "nfs nfs4 ceph" (which also needs
-# XYMONCLIENT_FS_DF_LOCAL_ONLY=no, since df -l hides remote mounts).
-: "${XYMONCLIENT_FS_INCLUDE_TYPES=zfs virtiofs tmpfs}"
+# single block device), virtiofs (VM-shared storage), tmpfs (RAM-backed -- the
+# noisy /run* tmpfs mounts are filtered server-side in analysis.cfg), and jffs2
+# and ubifs (flash on an MTD/UBI device -- an OpenWrt router's writable
+# /overlay, the one filesystem on it that fills up). Set to "" to restore the
+# historical "exclude every nodev type" behaviour, or add remote types e.g.
+# "nfs nfs4 ceph" (which also needs XYMONCLIENT_FS_DF_LOCAL_ONLY=no, since df -l
+# hides remote mounts).
+: "${XYMONCLIENT_FS_INCLUDE_TYPES=zfs virtiofs tmpfs jffs2 ubifs}"
 if [ -n "$XYMONCLIENT_FS_INCLUDE_TYPES" ]; then
 	# Exact token comparison -- a type is matched literally, never as a
 	# regex/glob, so e.g. "fuse.sshfs" cannot collide with another token.
@@ -523,7 +530,16 @@ run_df_named()
 	# free would turn red, for a filesystem that cannot run out of them.
 	[ "$_ninodes" != yes ] || _nrows=$(printf '%s\n' "$_nrows" | awk '$2 != 0')
 	[ -n "$_nrows" ] || return 0
-	df_named_header "$_ninodes"
+	# Send the header BusyBox df prints, not GNU's: the server maps the column
+	# names (#1059), the server-side reshape issue #1066 calls for, rather than
+	# the client rewriting them for an older server. Disk is "Capacity" either
+	# spelling (df_named_header); inode is BusyBox df -i's "Available Capacity",
+	# where GNU df -i says "IFree IUse%".
+	if [ "$_ninodes" = yes ]; then
+		echo "Filesystem Inodes Used Available Capacity Mounted on"
+	else
+		df_named_header no
+	fi
 	printf '%s\n' "$_nrows" | df_by_mountpoint
 }
 

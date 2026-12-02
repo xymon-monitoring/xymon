@@ -12,6 +12,127 @@
 
 static char linux_rcsid[] = "$Id$";
 
+/*
+ * Whether the line SECTION starts with, a header, holds WORD. As a column
+ * name of its own, in any case, which is how selectcolumn() finds a df
+ * column; or, with anywhere set, anywhere in the line, which is how
+ * unix_procs_report() finds a ps heading.
+ */
+static int linux_hdr_has(char *section, char *word, int anywhere)
+{
+	char *eol, *p;
+	size_t n = strlen(word);
+
+	if (!section) return 0;
+	eol = section + strcspn(section, "\r\n");
+
+	if (anywhere) {
+		p = strstr(section, word);
+		return (p && (p < eol));
+	}
+
+	p = section;
+	while (p < eol) {
+		char *tokend;
+
+		p += strspn(p, " \t");
+		tokend = p + strcspn(p, " \t\r\n");
+		if (((size_t)(tokend - p) == n) && (strncasecmp(p, word, n) == 0)) return 1;
+		p = tokend;
+	}
+
+	return 0;
+}
+
+/*
+ * Whether an inode report is headed as BusyBox df -i heads it: a column
+ * "Inodes" and none of GNU's "IUsed", "IFree" and "IUse%". Asked of the
+ * header, which is the first line that names a "Mounted" column and not
+ * always the first line: df may have said something before it, and
+ * unix_inode_report() reads on until it finds its columns.
+ */
+static int linux_inode_is_busybox(char *inodestr)
+{
+	char *line = inodestr;
+
+	while (line && *line) {
+		if (linux_hdr_has(line, "Mounted", 0)) {
+			return (linux_hdr_has(line, "Inodes", 0) && !linux_hdr_has(line, "IUsed", 0) &&
+				!linux_hdr_has(line, "IFree", 0) && !linux_hdr_has(line, "IUse%", 0));
+		}
+		line = strchr(line, '\n');
+		if (line) line++;
+	}
+
+	return 0;
+}
+
+/*
+ * df without -P wraps a row whose device name is wider than its column: the
+ * name alone on one line, the figures on the next, which then starts with a
+ * blank. BusyBox df does, and GNU df did. The reports are read a line at a
+ * time and a column at a time, so neither half had a mount-point column and
+ * the filesystem was left out, unchecked and unsaid. The shipped client asks
+ * for -P and sends no such rows; a client that calls plain df does.
+ *
+ * Returns a copy with each such pair on one line, for the caller to free.
+ * Only that shape is joined: a one-word line followed by a line that starts
+ * with a blank and then with a figure, digits alone or the "-" df writes for
+ * one it does not have. A line that goes on with anything else is a row of
+ * its own, or the header, whatever stands above it; so a row wrapped by
+ * "df -T", whose second line starts with the type, is not joined, nor one
+ * by "df -h", whose figures carry a unit.
+ *
+ * Here and not in unix_disk_report(): the other handlers' reports are read
+ * as they were.
+ */
+static char *linux_df_unwrap(char *dfstr)
+{
+	char *result, *out, *bol, *nl;
+
+	if (!dfstr) return NULL;
+
+	result = out = (char *)malloc(strlen(dfstr) + 1);
+	bol = dfstr;
+	while (*bol) {
+		size_t len;
+
+		nl = strchr(bol, '\n');
+		len = (nl ? (size_t)(nl - bol) : strlen(bol));
+		memcpy(out, bol, len); out += len;
+		if (!nl) break;
+
+		if ((len > 0) && (strcspn(bol, " \t\n") == len) &&
+		    ((*(nl+1) == ' ') || (*(nl+1) == '\t'))) {
+			char *next = nl + 1 + strspn(nl+1, " \t");
+			size_t toklen = strcspn(next, " \t\r\n");
+
+			if ((toklen > 0) &&
+			    ((strspn(next, "0123456789") == toklen) || ((toklen == 1) && (*next == '-')))) {
+				/*
+				 * The rest of that line goes with it, whatever it is:
+				 * looked at again, a line of one figure would be taken
+				 * for a name, and joined to the line after it.
+				 */
+				*out++ = ' ';
+				nl = strchr(next, '\n');
+				len = (nl ? (size_t)(nl - next) : strlen(next));
+				memcpy(out, next, len); out += len;
+				if (!nl) break;
+				*out++ = '\n';
+				bol = nl + 1;
+				continue;
+			}
+		}
+
+		*out++ = '\n';
+		bol = nl + 1;
+	}
+	*out = '\0';
+
+	return result;
+}
+
 void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os, 
 			 void *hinfo, char *sender, time_t timestamp,
 			 char *clientdata)
@@ -35,7 +156,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	char fromline[1024];
 
-	sprintf(fromline, "\nStatus message received from %s\n", sender);
+	snprintf(fromline, sizeof(fromline), "\nStatus message received from %s\n", sender);
 
 	splitmsg(clientdata);
 
@@ -58,9 +179,47 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
-	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Available", "Capacity", "Mounted", dfstr);
-	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "IFree", "IUse%", "Mounted", inodestr);
-	unix_procs_report(hostname, clienttype, os, hinfo, fromline, timestr, "CMD", NULL, psstr);
+	/*
+	 * The shipped client sends "df -P" and its own "ps -o ... cmd". A client
+	 * that calls plain df and ps on a host where they are BusyBox's, as on
+	 * OpenWrt, sends what they print: "Use%" where -P says "Capacity", and
+	 * "COMMAND" for "CMD". Both mean the same column, so both are taken.
+	 */
+	dfstr = linux_df_unwrap(dfstr);
+	inodestr = linux_df_unwrap(inodestr);
+	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Available", "Capacity|Use%", "Mounted", dfstr);
+	/*
+	 * GNU df -i heads its columns "IUsed", "IFree" and "IUse%", with or without
+	 * -P. BusyBox df -i heads them as it does the blocks, "Used", "Available"
+	 * and "Use%" or "Capacity", after a column it calls "Inodes". That column
+	 * is what tells its inode report from a block report sent in this section
+	 * by mistake, which stays refused. Its names are asked for only where the
+	 * header has "Inodes" and none of GNU's "IUsed", "IFree" and "IUse%": a GNU
+	 * report short of one of its columns is still told which one. The server
+	 * reads the used column too now, to reshape the report (#1066).
+	 */
+	if (linux_inode_is_busybox(inodestr)) {
+		/*
+		 * Named here and not in the call: tests/client/fs-filter-common.sh
+		 * reads the shipped client's column names off the one call that
+		 * spells them out, which is the other one.
+		 */
+		char *bbfree = "Available", *bbused = "Used", *bbuse = "Capacity|Use%", *bbmount = "Mounted";
+
+		unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, bbfree, bbused, bbuse, bbmount, inodestr);
+	}
+	else
+		unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "IFree", "IUsed", "IUse%", "Mounted", inodestr);
+	if (dfstr) xfree(dfstr);
+	if (inodestr) xfree(inodestr);
+	/*
+	 * "COMMAND" is taken only where the header has no "CMD". With both, as
+	 * "ps -eo pid,comm,cmd" prints them, the column is "CMD", as it always
+	 * was: the earlier of two headings is what unix_procs_report() would
+	 * take, and that is "COMMAND" there.
+	 */
+	unix_procs_report(hostname, clienttype, os, hinfo, fromline, timestr, "CMD",
+			  (linux_hdr_has(psstr, "CMD", 1) ? NULL : "COMMAND"), psstr);
 	unix_ports_report(hostname, clienttype, os, hinfo, fromline, timestr, 3, 4, 5, portsstr);
 
 	msgs_report(hostname, clienttype, os, hinfo, fromline, timestr, msgsstr);
@@ -222,7 +381,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 
 		if (arraycount > 0) {
 			init_status(color);
-			sprintf(msgline, "status %s.raid %s %s - RAID %s\n\n",
+			snprintf(msgline, sizeof(msgline), "status %s.raid %s %s - RAID %s\n\n",
 				commafy(hostname), colorname(color), 
 				(timestr ? timestr : "<No timestamp data>"),
 				(summary ? summary : "OK"));

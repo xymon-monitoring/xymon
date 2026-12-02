@@ -1,0 +1,18 @@
+xymond -- a Linux client's plain df and ps output is read
+---------------------------------------------------------
+
+Concerned: a Linux client that calls df and ps without the shipped
+client's options, as one changed by hand for BusyBox (OpenWrt, Alpine)
+does. Its disk report is headed "Use%", not "Capacity", so no filesystem
+in it was checked, and its process list is headed "COMMAND", not "CMD",
+so PROC rules found nothing. Both headers are now taken for a Linux
+client, and so is the inode report of BusyBox df -i. A df row wrapped
+onto two lines, as df without -P prints a long device name, is read as
+one row; such a filesystem was left out of the disk and inode checks.
+
+After the upgrade those filesystems are checked: one that is full, such
+as a read-only /rom, turns red. Add a DISK rule with IGNORE for one that
+is full by design. A wrapped row gets a graph under its mount point; the
+one its second line had, named after a figure, stops. Where a status
+names alternative column headings, it now reads "A or B" for "A|B", for
+every client. Reports the server already read are read as before.
