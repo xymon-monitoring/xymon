@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# tests/client/localclient-linux-ignores.sh
+# tests/server/localclient-linux-ignores.sh
 #
 # A standalone (LOCALCLIENT=yes) Linux host analyses its own report against
 # client/localclient.cfg, not the server's analysis.cfg -- so the CLASS=linux
