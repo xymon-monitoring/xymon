@@ -743,10 +743,16 @@ s/[ 	]*\n[ 	]*/ /
 }' -e "s&^rootfs&${ROOTFS:-rootfs}&" \
 	| awk -v ino="$1" 'NR == 1 || ino != "yes" || $5 != "-"'
 }
-# Empty where readlink has no -m, as on BusyBox: the row then keeps the name
-# df gave it. Substituting nothing took the device column out of the row and
-# moved every figure one column to the left.
+# df may name the root filesystem "rootfs" where /dev/root is a link to the
+# device it is on; the row then takes that device's name. Where there is no
+# such link, readlink -m answers with the path it was given, and the row keeps
+# the name df gave it: "/dev/root" would name a device the host does not have,
+# for a row that need not be the root filesystem at all -- on WSL2 it is the
+# initramfs mounted on /init. Empty where readlink has no -m, as on BusyBox,
+# and the row keeps its name there too. Substituting nothing took the device
+# column out of the row and moved every figure one column to the left.
 ROOTFS=`readlink -m /dev/root 2>/dev/null`
+[ "$ROOTFS" = /dev/root ] && ROOTFS=
 emit_df no Disk
 echo "[inode]"
 emit_df yes Inode
