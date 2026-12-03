@@ -568,6 +568,104 @@ static char *hdrnames(char *hdr)
 	return buf;
 }
 
+/*
+ * Pad a df report into a table: each column as wide as its widest value, a
+ * blank between two columns. Nothing but blanks changes -- the words of the
+ * header, the order of the columns and every value stay what they were, and
+ * whatever reads the report a blank-separated column at a time reads the same.
+ *
+ * The first line is the header and says how many columns there are; its last
+ * column may be the two words "Mounted on". The last column of a row is the
+ * rest of its line, so a mount point with a blank in it is not cut, and is
+ * not padded. A column of figures goes to the right, as df puts it, a column
+ * of names to the left. A line with fewer columns than the header is not a
+ * row: it is written as it came and does not widen anything.
+ */
+#define DFTABLE_MAXCOLS 20
+static int dftable_split(char *line, int ncols, char **col, int *len)
+{
+	/* The columns of one line, in place. Returns 0 if it has fewer than ncols. */
+	char *p = line;
+	int i;
+
+	for (i = 0; (i < ncols); i++) {
+		p += strspn(p, " \t");
+		if (*p == '\0') return 0;
+		col[i] = p;
+		if (i == (ncols-1)) {
+			len[i] = strlen(p);
+			while ((len[i] > 0) && ((p[len[i]-1] == ' ') || (p[len[i]-1] == '\t'))) len[i]--;
+		}
+		else {
+			len[i] = strcspn(p, " \t");
+			p += len[i];
+		}
+	}
+
+	return 1;
+}
+
+static void align_df_report(strbuffer_t *report)
+{
+	char *text, *bol, *nl, *col[DFTABLE_MAXCOLS];
+	int len[DFTABLE_MAXCOLS], width[DFTABLE_MAXCOLS], figures[DFTABLE_MAXCOLS];
+	int ncols = 0, i, pass, isheader, pad;
+
+	if (STRBUFLEN(report) == 0) return;
+	text = strdup(STRBUF(report));
+
+	/* The header: count its columns */
+	nl = strchr(text, '\n'); if (nl) *nl = '\0';
+	bol = text + strspn(text, " \t");
+	while (*bol) {
+		char *word = bol;
+		int wordlen = strcspn(bol, " \t");
+
+		ncols++;
+		bol += wordlen; bol += strspn(bol, " \t");
+		if ((wordlen == 7) && (strncmp(word, "Mounted", 7) == 0) && (strcmp(bol, "on") == 0)) break;
+	}
+	if (nl) *nl = '\n';
+	if ((ncols < 2) || (ncols > DFTABLE_MAXCOLS)) { xfree(text); return; }
+
+	for (i = 0; (i < ncols); i++) { width[i] = 0; figures[i] = 1; }
+
+	/* Once over the lines for the widths, once more to write them */
+	for (pass = 0; (pass < 2); pass++) {
+		if (pass == 1) clearstrbuffer(report);
+
+		for (bol = text, isheader = 1; (bol && *bol); bol = (nl ? nl+1 : NULL), isheader = 0) {
+			nl = strchr(bol, '\n'); if (nl) *nl = '\0';
+
+			if (!dftable_split(bol, ncols, col, len)) {
+				if (pass == 1) { addtobuffer(report, bol); addtobuffer(report, "\n"); }
+			}
+			else if (pass == 0) {
+				for (i = 0; (i < ncols); i++) {
+					if (len[i] > width[i]) width[i] = len[i];
+					if (!isheader && !isdigit((unsigned char)*col[i]) && !((len[i] == 1) && (*col[i] == '-'))) figures[i] = 0;
+				}
+			}
+			else {
+				for (i = 0; (i < ncols); i++) {
+					int right = (figures[i] && (i > 0) && (i < (ncols-1)));
+
+					pad = ((i == (ncols-1)) ? 0 : (width[i] - len[i]));
+					if (i > 0) addtobuffer(report, " ");
+					if (right) while (pad-- > 0) addtobuffer(report, " ");
+					addtobufferraw(report, col[i], len[i]);
+					if (!right) while (pad-- > 0) addtobuffer(report, " ");
+				}
+				addtobuffer(report, "\n");
+			}
+
+			if (nl) *nl = '\n';
+		}
+	}
+
+	xfree(text);
+}
+
 void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		      void *hinfo, char *fromline, char *timestr, 
 		      char *freehdr, char *capahdr, char *mnthdr, char *dfstr)
@@ -1001,6 +1099,9 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 		}
 		if (nl) { *nl = '\n'; bol = nl+1; } else bol = NULL;
 	}
+
+	/* The rows were written a blank apart; the status shows them as a table */
+	align_df_report(dfstr_filtered);
 
 	if ((capacol == -1) && (mntcol == -1)) {
 		if (strlen(dfstr) == 0) {

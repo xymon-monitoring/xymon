@@ -44,6 +44,11 @@ Filesystem          kbytes    used   avail %used iused ifree %iuse Mounted on
 	"$XYMOND_CLIENT" --local --no-update --config="$work/analysis.cfg" \
 	2>"$work/stderr.log") || fail "xymond_client exited non-zero: $(cat "$work/stderr.log")"
 
+# The order and the values are what is pinned here; the rows are padded into a
+# table (tests/server/inode-canonical-normalize.sh pins that), so the blanks
+# between two columns are squeezed before the rows are compared.
+out=$(tr -s ' ' <<<"$out")
+
 assert_contains "Filesystem itotal iused ifree %iused Mounted on" "$out" \
 	"the raw HP-UX bdf -il was not re-emitted in the canonical inode layout"
 assert_contains "/dev/vg00/lvol5 1028000 994077 33923 97% /sapmnt/LDS" "$out" \

@@ -43,6 +43,20 @@ srv:/exp 100% - - /remote
 	"$XYMOND_CLIENT" --local --no-update --config="$work/analysis.cfg" \
 	2>"$work/stderr.log") || fail "xymond_client exited non-zero: $(cat "$work/stderr.log")"
 
+# The report is a table: each column as wide as its widest value, the names
+# to the left and the figures to the right, as df prints one. The rows used to
+# be written with one blank between two values, which is the same report to
+# the RRD handler, and columns nobody can read down on the status page.
+table=$(grep -E '^(Filesystem|/dev/ld0a|srv:/exp) ' <<<"$out")
+want='Filesystem itotal iused  ifree %iused Mounted on
+/dev/ld0a  259070 41020 218050    15% /
+srv:/exp        -     -      -   100% /remote'
+assert_equal "$want" "$table" \
+	"the re-emitted inode report is not padded into a table"
+
+# The order and the values, whatever the padding.
+out=$(tr -s ' ' <<<"$out")
+
 assert_contains "Filesystem itotal iused ifree %iused Mounted on" "$out" \
 	"the re-emitted inode report does not carry the canonical header the RRD reads by position"
 assert_contains "/dev/ld0a 259070 41020 218050 15% /" "$out" \

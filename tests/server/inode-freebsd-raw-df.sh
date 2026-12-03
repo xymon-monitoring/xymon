@@ -43,6 +43,11 @@ Filesystem  1K-blocks     Used    Avail Capacity iused  ifree %iused Mounted on
 	"$XYMOND_CLIENT" --local --no-update --config="$work/analysis.cfg" \
 	2>"$work/stderr.log") || fail "xymond_client exited non-zero: $(cat "$work/stderr.log")"
 
+# The order and the values are what is pinned here; the rows are padded into a
+# table (tests/server/inode-canonical-normalize.sh pins that), so the blanks
+# between two columns are squeezed before the rows are compared.
+out=$(tr -s ' ' <<<"$out")
+
 assert_contains "Filesystem itotal iused ifree %iused Mounted on" "$out" \
 	"the raw FreeBSD df -i was not re-emitted in the canonical inode layout"
 assert_contains "/dev/ada0p2 259070 41020 218050 16% /" "$out" \
