@@ -44,6 +44,11 @@ Filesystem    512-blocks      Used      Free %Used    Iused    Ifree %Iused Moun
 	"$XYMOND_CLIENT" --local --no-update --config="$work/analysis.cfg" \
 	2>"$work/stderr.log") || fail "xymond_client exited non-zero: $(cat "$work/stderr.log")"
 
+# The order and the values are what is pinned here; the rows are padded into a
+# table (tests/server/inode-canonical-normalize.sh pins that), so the blanks
+# between two columns are squeezed before the rows are compared.
+out=$(tr -s ' ' <<<"$out")
+
 assert_contains "Filesystem itotal iused ifree %iused Mounted on" "$out" \
 	"the raw AIX df -v was not re-emitted in the canonical inode layout"
 assert_contains "/dev/hd4 262144 16390 245754 7% /" "$out" \
