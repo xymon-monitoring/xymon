@@ -1182,11 +1182,12 @@ int main(int argc, char *argv[])
 	}
 
 	/*
-	 * Our own pidfile goes now, not after the wait below. The scripts
-	 * that restart us do not wait for us to exit: xymon.sh sleeps 10
-	 * seconds and runclient.sh not at all, so the next xymonlaunch may
-	 * have written this same file by the time the wait ends, and
-	 * removing it then would remove the pidfile of that one. Even now
+	 * Our own pidfile goes now, not after the wait below. What starts
+	 * the next xymonlaunch may not wait for this one to exit -- a start
+	 * run by hand meanwhile, or an installed script older than the ones
+	 * shipped with this version -- so the next one may have written this
+	 * same file by the time the wait ends, and removing it then would
+	 * remove the pidfile of that one. Even now
 	 * it may already be that one's, so it goes only while it still
 	 * names us: the daemon's parent wrote our pid there.
 	 */

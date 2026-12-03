@@ -9,10 +9,11 @@
 # xymond writing its checkpoint, ran beside the one started next. It now
 # waits for its tasks, up to 30 seconds, and then exits without them.
 #
-# The scripts that restart it do not wait for it: xymon.sh sleeps 10 seconds
-# and runclient.sh not at all, so the next xymonlaunch can write the --pidfile
-# while this one still waits. It therefore removes that file before waiting,
-# not on its way out, where it would remove the next one's.
+# What starts the next xymonlaunch may not wait for this one -- a start run by
+# hand meanwhile, an installed script older than the shipped ones -- so the
+# next one can write the --pidfile while this one still waits. It therefore
+# removes that file before waiting, not on its way out, where it would remove
+# the next one's.
 #
 # Two tasks, each in a launcher of its own:
 #   slow     finishes 3 seconds after SIGTERM: xymonlaunch exits only once

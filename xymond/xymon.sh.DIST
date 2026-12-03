@@ -20,6 +20,21 @@ then
 	exit 1
 fi
 
+# launcher_running PID -- true while xymonlaunch PID still executes. kill -0
+# alone answers for a zombie too, and in a container whose PID 1 never reaps,
+# an xymonlaunch that has exited stays one for good: it counts as gone. Its
+# state is read from ps, as stat on Linux and the BSDs and as s on Solaris;
+# where ps gives neither, kill -0 decides.
+launcher_running()
+{
+	kill -0 $1 2>/dev/null || return 1
+	st=`ps -o stat= -p $1 2>/dev/null || ps -o s= -p $1 2>/dev/null`
+	case "$st" in
+		*Z*) return 1 ;;
+	esac
+	return 0
+}
+
 case "$1" in
    "start")
 	# The runtime directory may be volatile - that is the point of pointing it
@@ -37,7 +52,15 @@ case "$1" in
 		if test $? -eq 0
 		then
 			echo "Xymon appears to be running, doing restart"
-			$0 stop
+			$0 stop || { echo "Not starting Xymon beside the one still stopping"; exit 1; }
+			# stop removed the pidfile and waited for xymonlaunch to
+			# exit: one there now is from a start run meanwhile, whose
+			# xymonlaunch this one must not start beside.
+			if test -s @XYMONRUNDIR@/xymonlaunch.pid && launcher_running `cat @XYMONRUNDIR@/xymonlaunch.pid`
+			then
+				echo "Xymon was started meanwhile (xymonlaunch PID `cat @XYMONRUNDIR@/xymonlaunch.pid`)"
+				exit 0
+			fi
 		else
 			rm -f @XYMONRUNDIR@/xymonlaunch.pid
 		fi
@@ -50,12 +73,36 @@ case "$1" in
    "stop")
 	if test -s @XYMONRUNDIR@/xymonlaunch.pid
 	then
-		kill -TERM `cat @XYMONRUNDIR@/xymonlaunch.pid`
-		echo "Xymon stopped"
+		pid=`cat @XYMONRUNDIR@/xymonlaunch.pid`
+		kill -TERM $pid
+		# Removed now, not after the wait: a start run meanwhile writes
+		# its own pidfile here, and removing that would leave it untracked.
+		# And only while it still names the launcher signalled: such a
+		# start may have written it already.
+		if test "`cat @XYMONRUNDIR@/xymonlaunch.pid 2>/dev/null`" = "$pid"
+		then
+			rm -f @XYMONRUNDIR@/xymonlaunch.pid
+		fi
+		# xymonlaunch waits up to 30 seconds for its tasks to exit: wait
+		# for it in turn, so that a restart does not start the next one
+		# beside them.
+		n=0
+		while launcher_running $pid && test $n -lt 35
+		do
+			sleep 1
+			n=`expr $n + 1`
+		done
+		if launcher_running $pid
+		then
+			echo "Xymon is still stopping after 35 seconds (xymonlaunch PID $pid)"
+			exit 1
+		else
+			echo "Xymon stopped"
+		fi
 	else
 		echo "Xymon is not running"
+		rm -f @XYMONRUNDIR@/xymonlaunch.pid
 	fi
-	rm -f @XYMONRUNDIR@/xymonlaunch.pid
 	;;
 
    "status")
@@ -80,7 +127,7 @@ case "$1" in
    "restart")
 	if test -s @XYMONRUNDIR@/xymonlaunch.pid
 	then
-		$0 stop
+		$0 stop || { echo "Not starting Xymon beside the one still stopping"; exit 1; }
 		sleep 10
 		$0 start
 	else

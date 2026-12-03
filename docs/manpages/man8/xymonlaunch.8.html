@@ -121,9 +121,11 @@ Section: Maintenance Commands (8)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a
       removed, as is xymonlaunch's own --pidfile while that still names it, and
       xymonlaunch waits for the tasks to exit before exiting itself. A task
       still running 30 seconds later is left running, and xymonlaunch exits
-      without it. What waits for xymonlaunch to exit before starting it again,
-      as systemd does, therefore does not start new tasks beside the old ones; a
-      script that only sends the signal and starts it again does not get that.
+      without it. What waits for xymonlaunch to exit before starting it again
+      therefore does not start new tasks beside the old ones: systemd does, and
+      so do xymon.sh, runclient.sh and the Debian init scripts, for up to 35
+      seconds. Something that only sends the signal and starts it again does not
+      get that.
     <p class="Pp">A task with a non-zero INTERVAL or a CRONDATE is started in a
         process group of its own, and the SIGTERM goes to that group: whatever
         the task started receives it too. The same holds when such a task is
