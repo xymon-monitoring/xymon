@@ -900,7 +900,13 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		addtostatus("\n");
 	}
 
-	/* And the full df output */
+	/*
+	 * And the full df output, as a table. Each client pads its report its own
+	 * way -- df with widths of its own, a client that rewrites a name without
+	 * the blanks that went with it -- and none of them is what the page needs.
+	 * Only where the header was read: anything else is not a report to align.
+	 */
+	if ((capacol != -1) && (mntcol != -1)) align_df_report(dfstr_filtered);
 	addtostrstatus(dfstr_filtered);
 
 	if (fromline && !localmode) addtostatus(fromline);
