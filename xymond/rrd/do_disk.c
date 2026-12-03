@@ -33,6 +33,16 @@ static int has_type_column(char *msg)
 	return 0;
 }
 
+/*
+ * What a Windows disk report has in its first column: a drive letter, bare
+ * or with its colon.
+ */
+static int is_drive_letter(char *s)
+{
+	if (!isalpha((unsigned char)s[0])) return 0;
+	return (s[1] == '\0') || ((s[1] == ':') && (s[2] == '\0'));
+}
+
 int do_disk_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
 {
 	static char *disk_params[] = { "DS:pct:GAUGE:600:0:100", "DS:used:GAUGE:600:0:U", NULL };
@@ -150,12 +160,18 @@ int do_disk_rrd(char *hostname, char *testname, char *classname, char *pagepaths
 			goto nextline;
 		}
 
-		/* 
-		 * Some Unix filesystem reports contain the word "Filesystem".
-		 * So check if there's a slash in the NT filesystem letter - if yes,
-		 * then it's really a Unix system after all.
+		/*
+		 * Some Unix filesystem reports contain the word "Filesystem", so a
+		 * report that started as DT_NT becomes DT_UNIX at the first row that
+		 * is not a Windows one. A slash in the first column proves it, but its
+		 * absence does not disprove it: df names plenty of devices without
+		 * one ("none", "tmpfs", "rootfs", a ZFS pool), and such a row ahead of
+		 * every /dev/... row was trended under its device name -- /mnt/wsl as
+		 * "disk,none.rrd". So a row is Windows only when its first column is
+		 * a drive letter, which is all a Windows report puts there.
 		 */
-		if ( (dsystype == DT_NT) && (*(columns[5])) && (strchr(columns[0], '/')) )
+		if ( (dsystype == DT_NT) && (*(columns[5])) &&
+		     (strchr(columns[0], '/') || ((*(columns[5]) == '/') && !is_drive_letter(columns[0]))) )
 			dsystype = DT_UNIX;
 
 		switch (dsystype) {
