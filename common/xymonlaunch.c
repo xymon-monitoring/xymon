@@ -48,6 +48,9 @@ static char rcsid[] = "$Id$";
 #define MAX_FAILS 5
 #define FAIL_DELAY 600
 #define DELAY 5
+/* Seconds a stop waits for the tasks to exit: well inside systemd's
+   default TimeoutStopSec of 90 seconds. */
+#define STOPWAIT 30
 
 typedef struct grouplist_t {
 	char *groupname;
@@ -1062,7 +1065,49 @@ int main(int argc, char *argv[])
 		if (twalk->pidfile) unlink(expand_env(twalk->pidfile));
 	}
 
-	if (pidfn) unlink(pidfn);
+	/*
+	 * Our own pidfile goes now, not after the wait below. The scripts
+	 * that restart us do not wait for us to exit: xymon.sh sleeps 10
+	 * seconds and runclient.sh not at all, so the next xymonlaunch may
+	 * have written this same file by the time the wait ends, and
+	 * removing it then would remove the pidfile of that one. Even now
+	 * it may already be that one's, so it goes only while it still
+	 * names us: the daemon's parent wrote our pid there.
+	 */
+	if (pidfn) {
+		FILE *pidfd = fopen(pidfn, "r");
+		long filepid = 0;
+
+		if (pidfd) {
+			if (fscanf(pidfd, "%ld", &filepid) != 1) filepid = 0;
+			fclose(pidfd);
+		}
+		if (filepid == (long)getpid()) unlink(pidfn);
+	}
+
+	/*
+	 * Wait for them before exiting. What stops us and waits for our exit
+	 * takes it for the end of the stop: systemd's KillMode=process unit
+	 * starts the next xymonlaunch as soon as we are gone. A task still
+	 * finishing -- xymond writing its checkpoint -- would otherwise run
+	 * beside the one started next (#1081). Bounded, so a task that
+	 * ignores SIGTERM cannot hold the stop forever; it is left running,
+	 * as before. Only our own children are waited for: what a task
+	 * started itself, as xymond_channel does its worker, is not.
+	 */
+	{
+		time_t giveup = gettimer() + STOPWAIT;
+		pid_t cpid;
+
+		while ((cpid = waitpid(-1, NULL, WNOHANG)) != -1) {
+			if (cpid > 0) continue;
+			if (gettimer() >= giveup) {
+				errprintf("Tasks still running %d seconds after SIGTERM, exiting without them\n", STOPWAIT);
+				break;
+			}
+			usleep(100000);
+		}
+	}
 
 	return 0;
 }
