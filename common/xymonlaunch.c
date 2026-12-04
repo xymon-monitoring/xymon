@@ -48,6 +48,9 @@ static char rcsid[] = "$Id$";
 #define MAX_FAILS 5
 #define FAIL_DELAY 600
 #define DELAY 5
+/* Seconds a stop waits for the tasks to exit: well inside systemd's
+   default TimeoutStopSec of 90 seconds. */
+#define STOPWAIT 30
 
 typedef struct grouplist_t {
 	char *groupname;
@@ -74,6 +77,7 @@ typedef struct tasklist_t {
 	int onhold;	/* held back by FAILDELAY, and said so */
 	int cfload;	/* Used while reloading a configuration */
 	int beingkilled;
+	int owngroup;	/* started as the leader of a process group of its own */
 	char *cronstr; /* pointer to cron string */
 	void *crondate; /* pointer to cron date-time structure */
 	int cronmin;	/* minute value of the last successful cron execution attempt */
@@ -84,6 +88,64 @@ typedef struct tasklist_t {
 tasklist_t *taskhead = NULL;
 tasklist_t *tasktail = NULL;
 grouplist_t *grouphead = NULL;
+
+/*
+ * What a periodic task left running after it exited. Such a task is started
+ * as the leader of its own process group, so anything it detached -- the
+ * client's five-minute vmstat -- is still in that group, and can be ended
+ * when the launcher stops. Without this nothing would: it is no child of
+ * ours, and no task either.
+ *
+ * Only periodic tasks, because a group is signalled as a whole. A task that
+ * stays up -- xymond, a channel -- is signalled alone, as it always was, and
+ * ends its own children once they have written what they hold.
+ *
+ * A group id is the pid its leader had, and the system does not hand that
+ * number out again while the group has a member. Once it is empty the number
+ * is free, so an entry is dropped as soon as its group is seen empty.
+ */
+typedef struct leftover_t {
+	pid_t pgid;
+	struct leftover_t *next;
+} leftover_t;
+static leftover_t *leftovers = NULL;
+
+/* A task that runs and exits, on an interval or a cron line: not one the
+   launcher keeps up. */
+static int periodic(tasklist_t *t)
+{
+	return ((t->interval > 0) || (t->crondate != NULL));
+}
+
+/* ESRCH is the only answer that says the group is empty. */
+static int group_has_members(pid_t pgid)
+{
+	return ((kill(-pgid, 0) == 0) || (errno != ESRCH));
+}
+
+static void leftover_add(pid_t pgid)
+{
+	leftover_t *l = (leftover_t *)calloc(1, sizeof(leftover_t));
+
+	if (!l) return;
+	l->pgid = pgid;
+	l->next = leftovers;
+	leftovers = l;
+}
+
+static void leftovers_drop_empty(void)
+{
+	leftover_t **lp = &leftovers;
+
+	while (*lp) {
+		if (!group_has_members((*lp)->pgid)) {
+			leftover_t *gone = *lp;
+			*lp = gone->next;
+			xfree(gone);
+		}
+		else lp = &(*lp)->next;
+	}
+}
 
 volatile time_t nextcfgload = 0;
 volatile int running = 1;
@@ -597,7 +659,15 @@ void load_config(char *conffn)
 			if (twalk->pid) {
 				dbgprintf("Killing task %s PID %d\n", twalk->key, (int)twalk->pid);
 				twalk->beingkilled = 1;
-				kill(twalk->pid, SIGTERM);
+				/* A periodic task runs in its own group: signal the group, so
+				 * what it detached (the client's vmstat) stops too, and record
+				 * the group in case a member outlives the signal -- the struct
+				 * is freed below, so stop could not otherwise reach it. */
+				if (twalk->owngroup) {
+					kill(-twalk->pid, SIGTERM);
+					if (group_has_members(twalk->pid)) leftover_add(twalk->pid);
+				}
+				else kill(twalk->pid, SIGTERM);
 			}
 			/* Always remove pidfn, even if it wasn't running */
 			if (pidfn) unlink(pidfn);
@@ -623,7 +693,10 @@ void load_config(char *conffn)
 			if (twalk->pid) {
 				dbgprintf("Killing task %s PID %d\n", twalk->key, (int)twalk->pid);
 				twalk->beingkilled = 1;
-				kill(twalk->pid, SIGTERM);
+				/* A periodic task runs in its own group: signal the group so its
+				 * detached collector stops too. The struct stays, so the reaper
+				 * tracks the group if a member outlives the signal. */
+				kill(twalk->owngroup ? -twalk->pid : twalk->pid, SIGTERM);
 			}
 			/* Always remove pidfn, even if it wasn't running */
 			if (pidfn) unlink(pidfn);
@@ -681,6 +754,7 @@ void sig_handler(int signum)
 		dologswitch = 1;
 		break;
 
+	  case SIGINT:
 	  case SIGTERM:
 		running = 0;
 		break;
@@ -836,6 +910,10 @@ int main(int argc, char *argv[])
 	sa.sa_handler = sig_handler;
 	sigaction(SIGHUP, &sa, NULL);
 	sigaction(SIGTERM, &sa, NULL);
+	/* An interrupt from the terminal reaches the foreground process group
+	   only, which no longer holds the periodic tasks: stop as for SIGTERM,
+	   so that they are ended too. */
+	sigaction(SIGINT, &sa, NULL);
 	sigaction(SIGCHLD, &sa, NULL);
 
 	errprintf("xymonlaunch starting\n");
@@ -865,10 +943,17 @@ int main(int argc, char *argv[])
 			reopen_file(logfn, "a", stderr);
 		}
 
+		leftovers_drop_empty();
+
 		/* Pick up children that have terminated */
 		while ((cpid = wait3(&status, WNOHANG, NULL)) > 0) {
 			for (twalk = taskhead; (twalk && (twalk->pid != cpid)); twalk = twalk->next);
 			if (twalk) {
+				if (twalk->owngroup && group_has_members(cpid)) {
+					dbgprintf("Task %s left processes running in group %d\n", twalk->key, (int)cpid);
+					leftover_add(cpid);
+				}
+				twalk->owngroup = 0;
 				twalk->pid = 0;
 				twalk->beingkilled = 0;
 				/* The pid in there is gone, and the system may hand that
@@ -897,7 +982,8 @@ int main(int argc, char *argv[])
 				for (dwalk = taskhead; (dwalk); dwalk = dwalk->next) {
 					if ((dwalk->depends == twalk) && (dwalk->pid > 0)) {
 						dwalk->beingkilled = 1;
-						kill(dwalk->pid, SIGTERM);
+						/* A periodic dependent with all it started, as on stop. */
+						kill((dwalk->owngroup ? -dwalk->pid : dwalk->pid), SIGTERM);
 					}
 				}
 			}
@@ -960,12 +1046,17 @@ int main(int argc, char *argv[])
 
 				twalk->laststart = now;
 				if (twalk->crondate) twalk->cronmin = thisminute;
+				twalk->owngroup = periodic(twalk);
 				twalk->pid = fork();
 				if (twalk->pid == 0) {
 					/* Exec the task */
 					char *cmd;
 					char **cmdargs = NULL;
 					static char tasksleepenv[20],bbsleepenv[20];
+
+					/* Here and in the parent: whichever runs first, the
+					   group exists before either of them relies on it. */
+					if (twalk->owngroup) setpgid(0, 0);
 
 					/* Setup environment */
 					if (twalk->envfile) {
@@ -1026,8 +1117,15 @@ int main(int argc, char *argv[])
 					/* Fork failed */
 					errprintf("Fork failed!\n");
 					twalk->pid = 0;
+					twalk->owngroup = 0;
 				}
 				else {
+					/* If the group was never created -- a real setpgid failure,
+					 * not EACCES (the child already ran its own setpgid and
+					 * exec'd) -- clear owngroup, so stop signals the task alone
+					 * rather than a group number that does not exist. */
+					if (twalk->owngroup && (setpgid(twalk->pid, twalk->pid) != 0) && (errno != EACCES))
+						twalk->owngroup = 0;
 					if (twalk->group) twalk->group->currentuse++;
 					if (verbose) errprintf("Task %s started with PID %d\n", twalk->key, (int)twalk->pid);
 				}
@@ -1038,7 +1136,9 @@ int main(int argc, char *argv[])
 					errprintf("Killing hung task %s (PID %d) after %d seconds\n",
 						  twalk->key, (int)twalk->pid,
 						  (now - twalk->laststart));
-					kill(twalk->pid, (twalk->beingkilled ? SIGKILL : SIGTERM));
+					/* A hung periodic task with all it started: what it
+					   started is what hangs as often as not. */
+					kill((twalk->owngroup ? -twalk->pid : twalk->pid), (twalk->beingkilled ? SIGKILL : SIGTERM));
 					twalk->beingkilled = 1; /* Next time it's a real kill */
 				}
 				else if (switching && twalk->sendhup) {
@@ -1054,15 +1154,77 @@ int main(int argc, char *argv[])
 		sleep(5);
 	}
 
-	/* Shutdown running tasks */
+	/* Shutdown running tasks. A periodic one with everything it started; one
+	   that stays up alone, so that its children end when it tells them to. */
 	for (twalk = taskhead; (twalk); twalk = twalk->next) {
-		if (twalk->pid) kill(twalk->pid, SIGTERM);
+		if (twalk->pid) kill((twalk->owngroup ? -twalk->pid : twalk->pid), SIGTERM);
 		/* Nothing reaps them from here, so the unlink done at reap time
 		   never runs: their pidfiles would outlive the whole launcher. */
 		if (twalk->pidfile) unlink(expand_env(twalk->pidfile));
 	}
 
-	if (pidfn) unlink(pidfn);
+	/* And what periodic tasks that have exited left running */
+	leftovers_drop_empty();
+	while (leftovers) {
+		leftover_t *l = leftovers;
+
+		/* A bare PGID is not confirmed to still be this task's. Once its
+		 * group is empty the number is free, and the system may hand it to an
+		 * unrelated process that leads a group of its own; if that happens
+		 * before leftovers_drop_empty() sees the group empty -- it looks every
+		 * pass of the main loop, and once more just above -- that group is
+		 * signalled here. Closing it fully needs a per-task anchor process
+		 * whose live pid pins the group id for the launcher's lifetime. */
+		dbgprintf("Ending what a task left running in group %d\n", (int)l->pgid);
+		kill(-l->pgid, SIGTERM);
+		leftovers = l->next;
+		xfree(l);
+	}
+
+	/*
+	 * Our own pidfile goes now, not after the wait below. What starts
+	 * the next xymonlaunch may not wait for this one to exit -- a start
+	 * run by hand meanwhile, or an installed script older than the ones
+	 * shipped with this version -- so the next one may have written this
+	 * same file by the time the wait ends, and removing it then would
+	 * remove the pidfile of that one. Even now
+	 * it may already be that one's, so it goes only while it still
+	 * names us: the daemon's parent wrote our pid there.
+	 */
+	if (pidfn) {
+		FILE *pidfd = fopen(pidfn, "r");
+		long filepid = 0;
+
+		if (pidfd) {
+			if (fscanf(pidfd, "%ld", &filepid) != 1) filepid = 0;
+			fclose(pidfd);
+		}
+		if (filepid == (long)getpid()) unlink(pidfn);
+	}
+
+	/*
+	 * Wait for them before exiting. What stops us and waits for our exit
+	 * takes it for the end of the stop: systemd's KillMode=process unit
+	 * starts the next xymonlaunch as soon as we are gone. A task still
+	 * finishing -- xymond writing its checkpoint -- would otherwise run
+	 * beside the one started next (#1081). Bounded, so a task that
+	 * ignores SIGTERM cannot hold the stop forever; it is left running,
+	 * as before. Only our own children are waited for: what a task
+	 * started itself, as xymond_channel does its worker, is not.
+	 */
+	{
+		time_t giveup = gettimer() + STOPWAIT;
+		pid_t cpid;
+
+		while ((cpid = waitpid(-1, NULL, WNOHANG)) != -1) {
+			if (cpid > 0) continue;
+			if (gettimer() >= giveup) {
+				errprintf("Tasks still running %d seconds after SIGTERM, exiting without them\n", STOPWAIT);
+				break;
+			}
+			usleep(100000);
+		}
+	}
 
 	return 0;
 }
