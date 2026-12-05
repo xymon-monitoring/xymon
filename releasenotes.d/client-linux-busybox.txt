@@ -7,15 +7,15 @@ and inode reports there and an empty process list, since BusyBox df has
 no -l or -x and its ps takes none of the client's options; it had to be
 changed by hand to be of use. It now reports the disks by naming to df
 the mount points its filesystem settings leave, the inodes the same way
-where that df has -i (Alpine; not OpenWrt, where no inode report is
-sent), and BusyBox's own ps listing. A 4.3.31 server reads the disk and
-process reports as a current one does; the inode report goes out under
-BusyBox df -i's own header ("Available", "Capacity"), which a 4.3.32
-server maps and an older one marks yellow.
+where that df has -i (Alpine; on OpenWrt, whose df has none, the inode
+report is empty, which a 4.3.32 server shows clear), and BusyBox's own
+ps listing. A 4.3.31 server reads the disk and process reports as a
+current one does; the inode report goes out under BusyBox df -i's own
+header ("Available", "Capacity"), which a 4.3.32 server maps and an
+older one marks yellow.
 
 Nothing to do, and nothing changes where df takes -l and -x. A host that
 ran a client changed by hand can go back to the shipped one; its disks
 are then filtered by the XYMONCLIENT_FS_* settings. On OpenWrt that
-leaves out "/" (overlay) and the read-only /rom (squashfs), and a flash
-/overlay too where its type is one the kernel lists as "nodev" (jffs2,
-ubifs): name such a type in XYMONCLIENT_FS_INCLUDE_TYPES to report it.
+leaves out "/" (overlay) and the read-only /rom (squashfs), and reports
+the flash /overlay (jffs2 or ubifs), where the space actually runs out.

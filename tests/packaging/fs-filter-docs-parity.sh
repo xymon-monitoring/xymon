@@ -11,7 +11,10 @@
 # files ship identically to every OS, so a per-OS port that lands without
 # its doc sections leaves admins reading another OS's defaults (this
 # happened: FreeBSD shipped with neither, macOS with only the cfg.DIST
-# half).
+# half). Both must also give the defaults the script has: the stub's
+# INCLUDE and EXCLUDE values equal to the script's own, and each non-empty
+# one named in the page -- a default changed in the script alone left both
+# with the old one.
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -46,6 +49,26 @@ for script in "$ROOT"/client/xymonclient-*.sh; do
 		"xymonclient.cfg.DIST lacks the \"$label (xymonclient-$os.sh)\" defaults stub for $script"
 	assert_contains "$label" "$man" \
 		"xymonclient.cfg.5 does not mention $label although $script uses the XYMONCLIENT_FS_ variables"
+
+	# The stub says it lists the OS's defaults, and the page states them: both
+	# must give the values the script itself defaults to. A default changed in
+	# the script alone left both saying the old one (#1065).
+	rel=${script#"$ROOT"/}
+	stub=$(awk -v head="# $label (xymonclient-$os.sh)" '
+		index($0, head) == 1 { on = 1; next }
+		on && $0 == "#" { exit }
+		on { print }' "$DIST")
+	for var in XYMONCLIENT_FS_INCLUDE_TYPES XYMONCLIENT_FS_EXCLUDE_TYPES; do
+		want=$(sed -n 's/^: "\${'"$var"'=\([^}]*\)}"$/\1/p' "$script")
+		grep -q '^: "\${'"$var"'=' "$script" || continue
+		got=$(printf '%s\n' "$stub" | sed -n 's/^# '"$var"'="\(.*\)"$/\1/p')
+		assert_equal "$want" "$got" \
+			"the $label stub in xymonclient.cfg.DIST gives $var=\"$got\", but $rel defaults to \"$want\""
+		if [ -n "$want" ]; then
+			assert_contains "\\fB$want\\fR" "$man" \
+				"xymonclient.cfg.5 does not give $rel's default $var, \"$want\""
+		fi
+	done
 	checked=$((checked + 1))
 done
 
