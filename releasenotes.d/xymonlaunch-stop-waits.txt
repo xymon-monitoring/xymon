@@ -1,0 +1,9 @@
+xymonlaunch -- a stop waits for the tasks to exit
+-------------------------------------------------
+
+Stopping xymonlaunch now waits for its tasks to exit, up to 30 seconds.
+Under systemd, a restart therefore no longer starts xymond beside the
+one still writing its checkpoint. A stop or restart can take that much
+longer; a task still running after 30 seconds is left running, and
+xymonlaunch logs it. Restarting with xymon.sh or runclient.sh is
+unchanged: they do not wait for xymonlaunch to exit.
