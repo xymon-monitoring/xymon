@@ -36,7 +36,7 @@ LOGFETCHOPTS="--noexec"
 #
 # Linux (xymonclient-linux.sh) - excludes nodev pseudo-filesystems and the
 # always-full iso9660/squashfs images:
-# XYMONCLIENT_FS_INCLUDE_TYPES="zfs virtiofs tmpfs"
+# XYMONCLIENT_FS_INCLUDE_TYPES="zfs virtiofs tmpfs jffs2 ubifs"
 # XYMONCLIENT_FS_EXCLUDE_TYPES="iso9660 squashfs fuse.snapfuse"
 # XYMONCLIENT_FS_DF_LOCAL_ONLY="yes"
 #

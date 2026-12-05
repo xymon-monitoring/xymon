@@ -89,12 +89,13 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
       filesystems also requires XYMONCLIENT_FS_DF_LOCAL_ONLY=no.
     <br/>
     On Linux: types normally excluded as pseudo (<b>nodev</b>) filesystems.
-      Defaults to <b>zfs virtiofs tmpfs</b> &#x2014; real local filesystems that
-      merely happen to be flagged nodev. Set to &quot;&quot; to restore the
-      historical behaviour of dropping every nodev type. The noisy tmpfs mounts
-      under /run (all but /run/shm and /run/media) and the WSL2 kernel-header
-      mount are filtered server-side by the CLASS=linux block in analysis.cfg,
-      not here.
+      Defaults to <b>zfs virtiofs tmpfs jffs2 ubifs</b> &#x2014; real local
+      filesystems that merely happen to be flagged nodev, jffs2 and ubifs being
+      the flash behind an OpenWrt router's writable /overlay. Set to
+      &quot;&quot; to restore the historical behaviour of dropping every nodev
+      type. The noisy tmpfs mounts under /run (all but /run/shm and /run/media)
+      and the WSL2 kernel-header mount are filtered server-side by the
+      CLASS=linux block in analysis.cfg, not here.
     <br/>
     On FreeBSD: names types from the default df exclude set (<b>nullfs</b>
       <b>cd9660 procfs devfs linprocfs fdescfs autofs</b>, passed to df as one

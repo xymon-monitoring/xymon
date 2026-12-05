@@ -59,8 +59,9 @@ the variable. Including remote filesystems also requires
 XYMONCLIENT_FS_DF_LOCAL_ONLY=no.
 .br
 On Linux: types normally excluded as pseudo (\fBnodev\fR) filesystems.
-Defaults to \fBzfs virtiofs tmpfs\fR \(em real local filesystems
-that merely happen to be flagged nodev. Set to "" to restore the
+Defaults to \fBzfs virtiofs tmpfs jffs2 ubifs\fR \(em real local
+filesystems that merely happen to be flagged nodev, jffs2 and ubifs being
+the flash behind an OpenWrt router's writable /overlay. Set to "" to restore the
 historical behaviour of dropping every nodev type. The noisy tmpfs
 mounts under /run (all but /run/shm and /run/media) and the WSL2 kernel-header mount
 are filtered server-side by the CLASS=linux block in analysis.cfg, not
