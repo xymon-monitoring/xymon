@@ -711,7 +711,7 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		}
 		else {
 			char *fsname = NULL, *levelstr = NULL;
-			int abswarn, abspanic, unmeasured = 0;
+			int abswarn, abspanic, unmeasured = 0, nocapacity = 0;
 			long levelpct = -1, levelabs = -1, warnlevel, paniclevel;
 
 			p = strdup(bol);
@@ -734,7 +734,11 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 					levelabs = atol(levelstr);
 				}
 				strcpy(p, bol);
-				levelstr = getcolumn(p, capacol); if (levelstr) levelpct = atol(levelstr);
+				levelstr = getcolumn(p, capacol);
+				if (levelstr) {
+					nocapacity = (strcmp(levelstr, "-") == 0);
+					levelpct = atol(levelstr);
+				}
 
 				dbgprintf("Disk check: FS='%s' level %ld%%/%ldU (thresholds: %lu/%lu, abs: %d/%d)\n",
 					fsname, levelpct, levelabs, 
@@ -760,6 +764,13 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 					addtobuffer(monmsg, fsname);
 					addtobuffer(monmsg, " is unreachable (not measured)\n");
 					addalertgroup(group);
+				}
+				else if (unmeasured && nocapacity) {
+					/* Nothing was measured, and it is not the 100% marker
+					 * (handled above): a row the client could not fill in, as
+					 * AIX df -Ik writes for /proc. No reading, no verdict --
+					 * atol("-") is 0, and "0 units free" would otherwise trip
+					 * an absolute threshold that nothing measured. */
 				}
 				else if ( (abspanic && (freecol != -1) && (levelabs <= paniclevel)) ||
 				     (!abspanic && (levelpct >= paniclevel)) ) {
@@ -969,7 +980,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 		}
 		else {
 			char *fsname = NULL, *levelstr = NULL;
-			int abswarn, abspanic, unmeasured = 0;
+			int abswarn, abspanic, unmeasured = 0, nocapacity = 0;
 			long levelpct = -1, levelabs = -1, warnlevel, paniclevel;
 
 			p = strdup(bol);
@@ -992,7 +1003,11 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 					levelabs = atol(levelstr);
 				}
 				strcpy(p, bol);
-				levelstr = getcolumn(p, capacol); if (levelstr) levelpct = atol(levelstr);
+				levelstr = getcolumn(p, capacol);
+				if (levelstr) {
+					nocapacity = (strcmp(levelstr, "-") == 0);
+					levelpct = atol(levelstr);
+				}
 
 				dbgprintf("Inode check: FS='%s' level %ld%%/%ldU (thresholds: %lu/%lu, abs: %d/%d)\n",
 					fsname, levelpct, levelabs, 
@@ -1019,6 +1034,13 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 					addtobuffer(monmsg, fsname);
 					addtobuffer(monmsg, " is unreachable (not measured)\n");
 					addalertgroup(group);
+				}
+				else if (unmeasured && nocapacity) {
+					/* Nothing was measured, and it is not the 100% marker
+					 * (handled above): a row the client could not fill in, as
+					 * AIX df -Ik writes for /proc. No reading, no verdict --
+					 * atol("-") is 0, and "0 units free" would otherwise trip
+					 * an absolute threshold that nothing measured. */
 				}
 				else if ( (abspanic && (freecol != -1) && (levelabs <= paniclevel)) ||
 				     (!abspanic && (levelpct >= paniclevel)) ) {
