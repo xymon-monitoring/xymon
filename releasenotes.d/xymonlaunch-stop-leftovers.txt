@@ -1,0 +1,18 @@
+xymonlaunch -- stopping it ends what its periodic tasks left running
+--------------------------------------------------------------------
+
+Stopping xymonlaunch, by whatever started it -- runclient.sh, an init
+script, systemd, launchd -- now also ends the vmstat the client leaves
+running for its five-minute sample. Before, it stayed for up to five
+minutes after the client or the server was stopped, and a quick restart
+had two of them running. The sample it was taking is now discarded: the
+host has no vmstat data for that one interval.
+
+This holds for anything a task with a non-zero INTERVAL or a CRONDATE
+starts, as long as it does not ignore SIGTERM: such a task runs in a
+process group of its own, and what is left of the group is sent a SIGTERM
+when xymonlaunch stops it: on its own stop, when the task exceeds its
+MAXTIME, or when the task it NEEDS ends. If one of your own tasks starts a
+command that must keep running after that, start the command with setsid
+where the system has it, or move it out of the task. Tasks that stay up,
+such as xymond, are stopped as before.
