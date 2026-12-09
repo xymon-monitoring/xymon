@@ -86,7 +86,7 @@ typedef struct testedhost_t {
 	char *hostname;
 	char ip[IP_ADDR_STRLEN];
 	int dialup;		/* dialup flag (if set, failed tests report as clear) */
-	int testip;		/* testip flag (don't do dns lookups on hostname) */
+	int testip;		/* testip tag: accepted, shown in the status flags, no effect */
 	int nosslcert;		/* nosslcert flag */
 	int hidehttp;		/* hidehttp flag */
 	int dodns;              /* set while loading tests if we need to do a DNS lookup */

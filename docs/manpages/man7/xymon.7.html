@@ -174,8 +174,9 @@ Section: Environments, Tables, and Troff Macros (7)<br/>Updated: Version 4.3.31:
       you expect - not just that the service is running.
     <p class="Pp">Protocols that use SSL encryption such as https web sites are
         fully supported, and while checking such services the network tester
-        will automatically run a check of the validity of the SSL server
-        certificate, and warn about certificates that are about to expire.</p>
+        will automatically run a check of the SSL server certificate: its
+        expiry, its strength, and whether it covers the name tested. The
+        certificate chain is not verified.</p>
     <p class="Pp"></p>
     <p class="Pp"></p>
   </dd>

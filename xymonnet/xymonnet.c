@@ -289,10 +289,11 @@ service_t *add_service(char *name, int port, int namelen, int toolid)
  * its port.
  *
  * A section without one falls back to the host's /etc/services, and says so
- * each run. An upgrade keeps the sections already in protocols.cfg, and the
- * [smtps], [amqp] and [amqps] shipped before 4.3.31 had no port line: they
- * worked where /etc/services knew the name (Debian's does), and would stop
- * being tested if the fallback went. The warning names the section to fix.
+ * each run. An older protocols.cfg, or a section copied back from
+ * protocols.cfg.bak after an upgrade, may have none: the [smtps], [amqp] and
+ * [amqps] shipped before 4.3.31 had no port line. They worked where
+ * /etc/services knew the name (Debian's does), and would stop being tested if
+ * the fallback went. The warning names the section to fix.
  *
  * Only a section that exists: XYMONNETSVCS also lists names protocols.cfg has
  * no section for, and those get no port. A name with no port from either

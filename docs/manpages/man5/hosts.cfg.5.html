@@ -55,12 +55,12 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
 <p class="Pp">The IP-address is an IPv4 address, such as 192.0.2.10, or an IPv6
     address, such as 2001:db8::10. 0.0.0.0 asks for the hostname to be resolved
     instead; its IPv6 form &quot;::&quot; is not accepted, and a line using it
-    is skipped with an error. xymonnet tests the IP-address as it is written,
-    with no name lookup, and so do the http and https tests on the same line
-    (see &quot;Testing sites by IP-address&quot; below). Only 0.0.0.0 has the
-    hostname looked up, and to an IPv4 address. The connectivity test of an IPv6
-    host needs a ping program that handles IPv6, such as fping 4 or later (FPING
-    in <i><a href="../man5/xymonserver.cfg.5.html">xymonserver.cfg</a>(5)):</i> <i><a href="../man1/xymonping.1.html">xymonping</a>(1)</i> handles IPv4 only.</p>
+    is skipped with an error. xymonnet tests the IP-address as it is written;
+    only 0.0.0.0 has the hostname looked up, to its IPv4 address or, without
+    one, its IPv6 address. See &quot;NETWORK TEST SETTINGS&quot; below for the
+    exceptions. The connectivity test of an IPv6 host needs a ping program that
+    handles IPv6, such as fping 4 or later (FPING in <i><a href="../man5/xymonserver.cfg.5.html">xymonserver.cfg</a>(5))</i>
+    or <i><a href="../man1/xymonping.1.html">xymonping</a>(1).</i></p>
 <p class="Pp">The hostname is the host's canonical name: it keys the status
     database and appears in web-page URLs and RRD file paths. It is reachable
     through the web interface only when built from the characters <b>A-Z a-z
@@ -728,11 +728,59 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
 <p>&#160;</p>
 <h1 class="Sh" id="NETWORK_TEST_SETTINGS"><a class="permalink" href="#NETWORK_TEST_SETTINGS">NETWORK
   TEST SETTINGS</a></h1>
+<p class="Pp">A network test connects to an address. An https test, and a TLS
+    service from protocols.cfg (imaps, smtps and the others), also sends a name
+    to the server, by Server Name Indication (SNI); a server that holds several
+    certificates can choose by it. The &quot;sslcert&quot; status turns red when
+    the certificate does not cover that name. The address and the name are set
+    apart. On the line &quot;192.0.2.10 host.example.org&quot;:</p>
 <dl class="Bl-tag">
-  <dt id="testip"><a class="permalink" href="#testip"><b>testip</b></a></dt>
-  <dd>Use the IP listed in the hosts.cfg file for network tests. This is what
-      xymonnet does for every host whose IP-address is not 0.0.0.0, so the tag
-      changes nothing; it is still accepted.
+  <dt></dt>
+  <dd>
+    <pre>test written                     connects to  name sent         Host:
+imaps                            192.0.2.10   host.example.org
+imaps://mail.example.org         192.0.2.10   mail.example.org
+https://mail.example.org/        192.0.2.10   mail.example.org  mail.example.org
+https://192.0.2.20/              192.0.2.10   none              192.0.2.20
+https://mail.example.org=192.0.2.20/
+<br/>
+                                 192.0.2.20   mail.example.org  mail.example.org</pre>
+  </dd>
+</dl>
+<p class="Pp">On the line &quot;0.0.0.0 host.example.org&quot;, each of these
+    connects to host.example.org, looked up, except the last, and sends the same
+    name.</p>
+<p class="Pp"><b>Where a test connects.</b> To the IP-address written on the
+    host's line, without looking the hostname up; on a 0.0.0.0 line, to the
+    hostname, looked up. Three exceptions: an http or https URL that gives its
+    own address, as <i>name</i><b>=</b><i>IP</i>, connects there (see
+    &quot;Testing sites by IP-address&quot; below); a URL sent through a proxy
+    connects to the proxy; and an ldap:// or ldaps:// URL queries the host in
+    its URL, once the LDAP port has answered at the line's address. With
+    &quot;--dns=ip&quot; a 0.0.0.0 line's hostname is not looked up, so its
+    tests cannot run, except a URL with its own address or one sent through a
+    proxy.</p>
+<p class="Pp"><b>Which name is sent.</b> An https test sends the name in its
+    URL, which also goes in the HTTP &quot;Host:&quot; header that tells the web
+    server which site is wanted. A TLS service from protocols.cfg - the shipped
+    ones, and any entry of your own with &quot;start tls&quot; or &quot;options
+    ssl&quot; - sends the hostname. To send another name, write
+    <i>service</i><b>://</b><i>name</i>, with <b>:</b><i>port</i> after the name
+    to change the port. Write an IPv6 address in brackets:
+    <b>imaps://[2001:db8::10]:993</b>. An ldaps:// URL is an LDAP query: it
+    sends no name and reports no &quot;sslcert&quot;.</p>
+<p class="Pp"><b>An address instead of a name.</b> When the name is an IP
+    address, written in full (192.0.2.20, not 127.1), no name is sent and the
+    certificate's name is not checked; its expiry and strength still are. This
+    holds for <b>imaps://192.0.2.20</b>, <b>https://192.0.2.20/</b>, and a host
+    whose name in hosts.cfg is itself an address. The test still connects where
+    its line says.</p>
+<p class="Pp">The name check needs OpenSSL 1.0.2 or later.</p>
+<p class="Pp"></p>
+<dl class="Bl-tag">
+  <dt id="testip"><a class="permalink" href="#testip"><b>testip</b>, <b>sni</b>,
+    <b>nosni</b></a></dt>
+  <dd>Accepted for compatibility. They change nothing in how a host is tested.
     <p class="Pp"></p>
   </dd>
   <dt id="NET:location"><a class="permalink" href="#NET:location"><b>NET:location</b></a></dt>
@@ -769,18 +817,14 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
       generated with information about the SSL certificate - this tag disables
       the SSL certificate checks for the host.</dd>
   <dt></dt>
-  <dd>An <b>https</b> test also checks that the certificate covers the name in
-      the URL - the name sent as SNI. A certificate that does not cover it turns
-      <b>sslcert</b> red, &quot;Certificate does NOT cover '&lt;name&gt;'&quot;,
-      even when it is valid and unexpired; a matching one is noted
-      &quot;Certificate covers '&lt;name&gt;'&quot; and the colour is unchanged.
-      To keep the expiry and cipher checks without the name check, write the
-      address in the URL (<b>https://10.0.0.5/</b>), which sends no servername.
-      This pins the address, so it suits an endpoint whose IP is fixed, not a
-      name that must keep resolving - a dynamically resolved host would then be
-      tested at the written address, not its current one. <b>nosslcert</b>
-      instead turns the whole <b>sslcert</b> status off. The name check needs
-      OpenSSL 1.0.2 or later.
+  <dd>An https test or a TLS service that sends a name also checks that the
+      certificate covers it (see &quot;NETWORK TEST SETTINGS&quot;). A
+      certificate that does not cover it turns <b>sslcert</b> red,
+      &quot;Certificate does NOT cover and the colour is unchanged. To keep the
+      expiry and cipher checks without the name check, write the line's address
+      as the name: <b>imaps://10.0.0.5</b> or <b>https://10.0.0.5/</b>.
+      <b>nosslcert</b> instead turns the whole <b>sslcert</b> status off. The
+      name check needs OpenSSL 1.0.2 or later.
     <p class="Pp"></p>
   </dd>
   <dt id="ssldays"><a class="permalink" href="#ssldays"><b>ssldays</b>=<i>WARNDAYS</i>:<i>ALARMDAYS</i></a></dt>
@@ -798,64 +842,6 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
       MINIMUMKEYBITS bits, the &quot;sslcert&quot; test will go red. E.g. to
       check that your server only uses strong encryption (128 bits or better),
       use &quot;sslbits=128&quot;.
-    <p class="Pp"></p>
-  </dd>
-  <dt id="sni"><a class="permalink" href="#sni"><b>sni</b></a></dt>
-  <dd></dd>
-  <dt id="nosni"><a class="permalink" href="#nosni"><b>nosni</b></a></dt>
-  <dd>Enable or disable SNI (Server Name Indication) for TLS tests that take
-      their servername from this host's entry. The default is on;
-      &quot;nosni&quot; turns it off for one host and &quot;--sni=off&quot; for
-      all of them, see <i><a href="../man1/xymonnet.1.html">xymonnet</a>(1).</i> No test takes its servername from the
-      host entry at present, so these settings are currently without effect.
-    <p class="Pp">They do not apply to <b>https</b> tests. Those send the host
-        part of their URL, which is the name the server is being asked about and
-        the right place for the choice: one host may carry several URLs with
-        different names, which a per-host tag cannot express. An address written
-        in the URL sends no servername, since RFC 6066 forbids one there.</p>
-    <p class="Pp">Before Xymon 4.3.31, &quot;nosni&quot; suppressed the
-        servername on <b>https</b> tests as well, and with it the default was
-        off. A server that holds a certificate per name answers a nameless
-        handshake with its <i>default</i> certificate, so such a test reported
-        <b>sslcert</b> for a certificate that was not the URL's - labelled with
-        the URL's name. The certificate actually serving the URL could expire
-        with nothing said.</p>
-    <p class="Pp">A host written as</p>
-    <p class="Pp"></p>
-    <pre>
-<br/>
-    10.0.0.5   www.example.com   # https://www.example.com/ nosni</pre>
-    <p class="Pp">did two things, and only one of them was asked for: it checked
-        <i>www.example.com</i>'s content, and it reported the default virtual
-        host's certificate under <i>www.example.com</i>'s name. Its equivalent
-        is therefore two lines:</p>
-    <p class="Pp"></p>
-    <pre>
-<br/>
-    10.0.0.5   www.example.com       # https://www.example.com/ nosslcert
-<br/>
-    10.0.0.5   default.example.com   # https://default.example.com/</pre>
-    <p class="Pp">The first keeps the <b>http</b> status exactly as it was - the
-        URL is requested, its response code and content are checked - and
-        <b>nosslcert</b> drops the <b>sslcert</b> status instead of letting it
-        describe a certificate that is not this URL's.</p>
-    <p class="Pp">The second monitors the certificate the old line was in fact
-        reporting on, under the name it belongs to: the test sends
-        <i>default.example.com</i>, receives that host's certificate, and
-        reports <b>sslcert</b> for <i>default.example.com</i>. A shorter form is
-        to write the address, <b>https://10.0.0.5/</b>, which sends no
-        servername and carries the same address in the &quot;Host:&quot; header,
-        so both halves of the test describe whatever that endpoint serves by
-        default.</p>
-    <p class="Pp">Leave the second line out if that certificate is not something
-        you want watched - but that is a decision to stop monitoring it, not a
-        simplification. With &quot;nosni&quot; it was monitored whether or not
-        you meant it.</p>
-    <p class="Pp">If the endpoint cannot accept a servername at all, it can no
-        longer be tested as <b>https</b>: an address in the URL suppresses SNI
-        but also sends &quot;Host: <i>address</i>&quot;, which a name-based
-        virtual host will not serve.</p>
-    <p class="Pp"></p>
     <p class="Pp"></p>
   </dd>
   <dt id="DOWNTIME"><a class="permalink" href="#DOWNTIME"><b>DOWNTIME</b>=<i>day</i>:<i>starttime</i>:<i>endtime</i>[,<i>day</i>:<i>starttime</i>:<i>endtime</i>]</a></dt>
@@ -1067,9 +1053,10 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
 <p>&#160;</p>
 <h1 class="Sh" id="SIMPLE_NETWORK_TESTS"><a class="permalink" href="#SIMPLE_NETWORK_TESTS">SIMPLE
   NETWORK TESTS</a></h1>
-<p class="Pp">These tests perform a simple network test of a service by
-    connecting to the port and possibly checking that a banner is shown by the
-    server.</p>
+<p class="Pp">Each of these tags selects an entry in protocols.cfg. The entry is
+    a dialogue: xymonnet connects, then runs the entry's steps in order -
+    starting TLS, sending, and checking the answer. An entry with no steps only
+    checks that the port accepts a connection.</p>
 <p class="Pp">How these tests operate are configured in the
     <i><a href="../man5/protocols.cfg.5.html">protocols.cfg</a>(5)</i> configuration file, which controls which port to use
     for the service, whether to send any data to the service, whether to check
@@ -1116,10 +1103,10 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
       ftp, telnet, smtp, pop3, imap and nntp protocols. If Xymon was configured
       with support for SSL, you can test these services like any other network
       service - xymonnet will setup an SSL-encrypted session while testing the
-      service. The server certificate is validated and information about it sent
-      in the &quot;sslcert&quot; column. Note that smtps does not have a
-      standard port number assignment, so you will need to enter this into the
-      protocols.cfg file or your /etc/services file.
+      service. Information about the server certificate goes in the
+      &quot;sslcert&quot; column: its expiry, its strength and, see
+      &quot;NETWORK TEST SETTINGS&quot;, whether it covers the name the test
+      sends. The certificate chain is not verified.
     <p class="Pp"></p>
   </dd>
   <dt id="bbd"><a class="permalink" href="#bbd"><b>bbd</b></a></dt>
@@ -1306,15 +1293,9 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
   </dd>
   <dt id="Testing"><a class="permalink" href="#Testing">Testing sites by
     IP-address</a></dt>
-  <dd>On a line with an IP-address, xymonnet runs the line's http and https
-      tests against that address, and still asks for the website named in the
-      URL: the hostname goes in the request's &quot;Host:&quot; header, so
-      virtual hosts are tested as they are served. On a 0.0.0.0 line the line's
-      hostname is looked up and tested, and the URL's name still goes in the
-      &quot;Host:&quot; header. A URL sent through a proxy connects to the
-      proxy.
-    <p class="Pp">The IP-address to connect to can also be given for one URL, by
-        specifying it as:</p>
+  <dd>Where an http or https test connects is described at the start of
+      &quot;NETWORK TEST SETTINGS&quot;. The IP-address to connect to can also
+      be given for one URL, by specifying it as:
     <p class="Pp">	http://www.sample.com=1.2.3.4/index.html</p>
     <p class="Pp">The &quot;=1.2.3.4&quot; will case xymonnet to run the test
         against the IP-address &quot;1.2.3.4&quot;, but still trying to access a

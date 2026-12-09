@@ -31,15 +31,14 @@ by default, but no other tests.
 The IP-address is an IPv4 address, such as 192.0.2.10, or an IPv6 address,
 such as 2001:db8::10. 0.0.0.0 asks for the hostname to be resolved instead;
 its IPv6 form "::" is not accepted, and a line using it is skipped with an
-error. xymonnet tests the IP-address as it is written, with no name lookup,
-and so do the http and https tests on the same line (see "Testing sites by
-IP-address" below). Only 0.0.0.0 has the hostname looked up, and to an IPv4
-address.
+error. xymonnet tests the IP-address as it is written; only 0.0.0.0 has
+the hostname looked up, to its IPv4 address or, without one, its IPv6
+address. See "NETWORK TEST SETTINGS" below for the exceptions.
 The connectivity test of an IPv6 host needs a ping program that handles
 IPv6, such as fping 4 or later (FPING in
-.I xymonserver.cfg(5)\fR):
-.I xymonping(1)
-handles IPv4 only.
+.I xymonserver.cfg(5)\fR)
+or
+.I xymonping(1).
 .sp
 The hostname is the host's canonical name: it keys the status database and
 appears in web-page URLs and RRD file paths. It is reachable through the web
@@ -673,11 +672,56 @@ using this option.
 
 
 .SH NETWORK TEST SETTINGS
+A network test connects to an address. An https test, and a TLS service
+from protocols.cfg (imaps, smtps and the others), also sends a name to
+the server, by Server Name Indication (SNI); a server that holds several
+certificates can choose by it. The "sslcert" status turns red when the
+certificate does not cover that name. The address and the name are set
+apart. On the line "192.0.2.10 host.example.org":
+.IP
+.nf
+test written                     connects to  name sent         Host:
+imaps                            192.0.2.10   host.example.org
+imaps://mail.example.org         192.0.2.10   mail.example.org
+https://mail.example.org/        192.0.2.10   mail.example.org  mail.example.org
+https://192.0.2.20/              192.0.2.10   none              192.0.2.20
+https://mail.example.org=192.0.2.20/
+                                 192.0.2.20   mail.example.org  mail.example.org
+.fi
+.PP
+On the line "0.0.0.0 host.example.org", each of these connects to
+host.example.org, looked up, except the last, and sends the same name.
 
-.IP "\fBtestip\fR"
-Use the IP listed in the hosts.cfg file for network tests. This is
-what xymonnet does for every host whose IP-address is not 0.0.0.0, so
-the tag changes nothing; it is still accepted.
+\fBWhere a test connects.\fR To the IP-address written on the host's line,
+without looking the hostname up; on a 0.0.0.0 line, to the hostname,
+looked up. Three exceptions: an http or https URL that gives its own
+address, as \fIname\fB=\fIIP\fR, connects there (see "Testing sites by
+IP-address" below); a URL sent through a proxy connects to the proxy;
+and an ldap:// or ldaps:// URL queries the host in its URL, once the
+LDAP port has answered at the line's address. With "\-\-dns=ip" a
+0.0.0.0 line's hostname is not looked up, so its tests cannot run,
+except a URL with its own address or one sent through a proxy.
+
+\fBWhich name is sent.\fR An https test sends the name in its URL, which
+also goes in the HTTP "Host:" header that tells the web server which site
+is wanted. A TLS service from protocols.cfg \- the shipped ones, and any
+entry of your own with "start tls" or "options ssl" \- sends the hostname.
+To send another name, write \fIservice\fB://\fIname\fR, with
+\fB:\fIport\fR after the name to change the port. Write an IPv6 address in
+brackets: \fBimaps://[2001:db8::10]:993\fR. An ldaps:// URL is an LDAP
+query: it sends no name and reports no "sslcert".
+
+\fBAn address instead of a name.\fR When the name is an IP address,
+written in full (192.0.2.20, not 127.1), no name is sent and the
+certificate's name is not checked; its expiry and strength still are.
+This holds for \fBimaps://192.0.2.20\fR, \fBhttps://192.0.2.20/\fR, and a
+host whose name in hosts.cfg is itself an address. The test still
+connects where its line says.
+
+The name check needs OpenSSL 1.0.2 or later.
+
+.IP "\fBtestip\fR, \fBsni\fR, \fBnosni\fR"
+Accepted for compatibility. They change nothing in how a host is tested.
 
 .IP "\fBNET:location\fR"
 This tag defines the host as being tested from a specific location.
@@ -718,15 +762,13 @@ a second test result is generated with information about
 the SSL certificate - this tag disables the SSL certificate
 checks for the host.
 .IP
-An \fBhttps\fR test also checks that the certificate covers the name in
-the URL \- the name sent as SNI. A certificate that does not cover it turns
-\fBsslcert\fR red, "Certificate does NOT cover '<name>'", even when it is
-valid and unexpired; a matching one is noted "Certificate covers '<name>'"
+An https test or a TLS service that sends a name also checks that the
+certificate covers it (see "NETWORK TEST SETTINGS"). A certificate that
+does not cover it turns \fBsslcert\fR red, "Certificate does NOT cover
+'<name>'", even when it is unexpired and strong enough; a matching one is noted "Certificate covers '<name>'"
 and the colour is unchanged. To keep the expiry and cipher checks without
-the name check, write the address in the URL (\fBhttps://10.0.0.5/\fR),
-which sends no servername. This pins the address, so it suits an endpoint whose
-IP is fixed, not a name that must keep resolving \- a dynamically resolved host
-would then be tested at the written address, not its current one. \fBnosslcert\fR
+the name check, write the line's address as the name:
+\fBimaps://10.0.0.5\fR or \fBhttps://10.0.0.5/\fR. \fBnosslcert\fR
 instead turns the whole \fBsslcert\fR status off. The name check needs OpenSSL 1.0.2 or later.
 
 .IP "\fBssldays\fR=\fIWARNDAYS\fR:\fIALARMDAYS\fR"
@@ -744,70 +786,6 @@ offered by the server. If the server offers encryption using
 a key with fewer than MINIMUMKEYBITS bits, the "sslcert"
 test will go red. E.g. to check that your server only uses
 strong encryption (128 bits or better), use "sslbits=128".
-
-.IP "\fBsni\fR"
-.IP "\fBnosni\fR"
-Enable or disable SNI (Server Name Indication) for TLS tests that take
-their servername from this host's entry. The default is on; "nosni"
-turns it off for one host and "\-\-sni=off" for all of them, see
-.I xymonnet(1).
-No test takes its servername from the host entry at present, so these
-settings are currently without effect.
-
-They do not apply to \fBhttps\fR tests. Those send the host part of
-their URL, which is the name the server is being asked about and the
-right place for the choice: one host may carry several URLs with
-different names, which a per-host tag cannot express. An address
-written in the URL sends no servername, since RFC 6066 forbids one
-there.
-
-Before Xymon 4.3.31, "nosni" suppressed the servername on \fBhttps\fR
-tests as well, and with it the default was off. A server that holds a
-certificate per name answers a nameless handshake with its
-\fIdefault\fR certificate, so such a test reported \fBsslcert\fR for a
-certificate that was not the URL's \- labelled with the URL's name.
-The certificate actually serving the URL could expire with nothing
-said.
-
-A host written as
-
-.nf
-    10.0.0.5   www.example.com   # https://www.example.com/ nosni
-.fi
-
-did two things, and only one of them was asked for: it checked
-\fIwww.example.com\fR's content, and it reported the default virtual
-host's certificate under \fIwww.example.com\fR's name. Its equivalent
-is therefore two lines:
-
-.nf
-    10.0.0.5   www.example.com       # https://www.example.com/ nosslcert
-    10.0.0.5   default.example.com   # https://default.example.com/
-.fi
-
-The first keeps the \fBhttp\fR status exactly as it was \- the URL is
-requested, its response code and content are checked \- and
-\fBnosslcert\fR drops the \fBsslcert\fR status instead of letting it
-describe a certificate that is not this URL's.
-
-The second monitors the certificate the old line was in fact reporting
-on, under the name it belongs to: the test sends
-\fIdefault.example.com\fR, receives that host's certificate, and
-reports \fBsslcert\fR for \fIdefault.example.com\fR. A shorter form is
-to write the address, \fBhttps://10.0.0.5/\fR, which sends no
-servername and carries the same address in the "Host:" header, so both
-halves of the test describe whatever that endpoint serves by default.
-
-Leave the second line out if that certificate is not something you
-want watched \- but that is a decision to stop monitoring it, not a
-simplification. With "nosni" it was monitored whether or not you meant
-it.
-
-If the endpoint cannot accept a servername at all, it can no longer be
-tested as \fBhttps\fR: an address in the URL suppresses SNI but also
-sends "Host: \fIaddress\fR", which a name-based virtual host will not
-serve.
-
 
 .IP "\fBDOWNTIME\fR=\fIday\fR:\fIstarttime\fR:\fIendtime\fR[,\fIday\fR:\fIstarttime\fR:\fIendtime\fR]"
 .IP "\fBDOWNTIME\fR=\fIcolumns\fR:\fIday\fR:\fIstarttime\fR:\fIendtime\fR:\fIcause\fR[,\fIcolumns\fR:\fIday\fR:\fIstarttime\fR:\fIendtime\fR:\fIcause\fR]"
@@ -1008,9 +986,10 @@ test. It is only used if running traceroute is made the
 default via the \-\-trace option.
 
 .SH SIMPLE NETWORK TESTS
-These tests perform a simple network test of a service by connecting
-to the port and possibly checking that a banner is shown by the
-server.
+Each of these tags selects an entry in protocols.cfg. The entry is a
+dialogue: xymonnet connects, then runs the entry's steps in order \-
+starting TLS, sending, and checking the answer. An entry with no steps
+only checks that the port accepts a connection.
 
 How these tests operate are configured in the
 .I protocols.cfg(5)
@@ -1063,10 +1042,9 @@ the standard ftp, telnet, smtp, pop3, imap and nntp protocols.
 If Xymon was configured with support for SSL, you can test these
 services like any other network service - xymonnet will
 setup an SSL-encrypted session while testing the service.
-The server certificate is validated and information about
-it sent in the "sslcert" column. Note that smtps does not
-have a standard port number assignment, so you will need to enter
-this into the protocols.cfg file or your /etc/services file.
+Information about the server certificate goes in the "sslcert" column:
+its expiry, its strength and, see "NETWORK TEST SETTINGS", whether it
+covers the name the test sends. The certificate chain is not verified.
 
 .IP "\fBbbd\fR"
 Test that a Big Brother compatible daemon is running. This check
@@ -1230,15 +1208,8 @@ Note that SSLv2 support is disabled in all current OpenSSL releases.
 TLS version-specific scheme testing requires OpenSSL 1.0.1 or higher.
 
 .IP "Testing sites by IP-address"
-On a line with an IP-address, xymonnet runs the line's http and https
-tests against that address, and still asks for the website named in the
-URL: the hostname goes in the request's "Host:" header, so virtual hosts
-are tested as they are served. On a 0.0.0.0 line
-the line's hostname is looked up and tested, and the URL's name still
-goes in the "Host:" header. A URL sent through a proxy connects to the
-proxy.
-
-The IP-address to connect to can also be given for one URL, by
+Where an http or https test connects is described at the start of
+"NETWORK TEST SETTINGS". The IP-address to connect to can also be given for one URL, by
 specifying it as:
 
 	http://www.sample.com=1.2.3.4/index.html
