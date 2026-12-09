@@ -279,7 +279,7 @@ char *dnsresolve(char *hostname)
 
 	result = find_dnscache(hostname);
 	if (result == NULL) {
-		errprintf("dnsresolve: name '%s' not in cache. You probably have a NULL IP setting and the 'testip' flag set.\n", hostname);
+		errprintf("dnsresolve: '%s' was not looked up, so its tests have no address (a 0.0.0.0 host with --dns=ip?)\n", hostname);
 		return NULL;
 	}
 	if (strcmp(result, "0.0.0.0") == 0) return NULL;
