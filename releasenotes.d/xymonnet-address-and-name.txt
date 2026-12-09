@@ -1,0 +1,13 @@
+xymonnet -- network tests can turn red: check hosts.cfg before upgrading
+------------------------------------------------------------------------
+
+Several changes in this release alter where a network test connects and
+which name an https test or a TLS service sends; a test that was green can
+turn red. hosts.cfg(5), under "NETWORK TEST SETTINGS", explains the rules
+with a table.
+
+Before upgrading, check hosts.cfg for an address that is out of date
+(correct it, or write 0.0.0.0), for a TLS service whose hostname is not the
+name it answers to, such as behind a reverse proxy (write
+"imaps://real.name"), and for a 0.0.0.0 line that groups the URLs of other
+sites (one line per site, or an "=IP" in each URL).

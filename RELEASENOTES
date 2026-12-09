@@ -300,9 +300,9 @@ for the greeting and check the reply to their own command. [smtp] and
 and the entry's comment says how to switch it to HELO. A port that accepts and
 never answers now reports down for oratns, ircd, telnet and telnets.
 
-protocols.cfg is now required. An upgrade keeps the sections already in it --
-install merges protocols.cfg section by section -- so it does not get the new
-conversations: replace your sections with the new ones to have them. A section without a port line -- [smtps], [amqp] and
+protocols.cfg is now required. An upgrade installs the shipped file, with the
+new conversations, and keeps the old one as protocols.cfg.bak: copy your own
+sections back from it. A section without a port line -- [smtps], [amqp] and
 [amqps] were shipped without one -- still takes its port from /etc/services,
 but xymonnet now logs a warning for it on every run: add "port 465",
 "port 5672" and "port 5671" to them.
