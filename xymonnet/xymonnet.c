@@ -2224,6 +2224,13 @@ void send_sslcert_status(testedhost_t *host)
 					certowner = certowner_forced = urlwithforcedip(req->url, req->weburl.desturl);
 				}
 				else if (s == ldaptest) certowner = t->testspec;
+				/*
+				 * A "scheme://name" test is labelled as written, the way an https
+				 * test is labelled by its URL: two such tests of one service on a
+				 * host name different certificates, and the service name alone
+				 * would not say which line is which.
+				 */
+				else certowner = (t->tlsservername ? t->testspec : s->testname);
 
 				if (t->certexpires < (now+host->sslwarndays*86400)) sslcolor = COL_YELLOW;
 				if (t->certexpires < (now+host->sslalarmdays*86400)) sslcolor = COL_RED;
