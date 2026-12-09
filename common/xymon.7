@@ -149,8 +149,8 @@ running.
 
 Protocols that use SSL encryption such as https web sites are fully supported,
 and while checking such services the network tester will automatically run a
-check of the validity of the SSL server certificate, and warn about
-certificates that are about to expire.
+check of the SSL server certificate: its expiry, its strength, and whether it
+covers the name tested. The certificate chain is not verified.
 
 
 .IP "Highly configurable alerts"
