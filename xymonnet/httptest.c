@@ -386,12 +386,19 @@ void add_http_test(testitem_t *t)
 		httptest->weburl.desturl->ip = strdup(xmh_item(hinfo, XMH_IP));
 	}
 	else if (httptest->weburl.desturl->ip == NULL) {
-		dnsip = dnsresolve(httptest->weburl.desturl->host);
+		/*
+		 * A 0.0.0.0 line names its machine by its hostname, and its URL
+		 * tests connect there, as its TCP tests do; Host: and SNI keep the
+		 * URL's name. Only a test with no host entry resolves the URL's own.
+		 */
+		char *target = (hinfo ? xmh_item(hinfo, XMH_HOSTNAME) : httptest->weburl.desturl->host);
+
+		dnsip = dnsresolve(target);
 		if (dnsip) {
 			httptest->weburl.desturl->ip = strdup(dnsip);
 		}
 		else {
-			dbgprintf("Could not resolve URL hostname '%s'\n", httptest->weburl.desturl->host);
+			dbgprintf("Could not resolve hostname '%s'\n", target);
 		}
 	}
 

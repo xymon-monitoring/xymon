@@ -258,7 +258,11 @@ xymonnet -- the hosts.cfg address is tested as given
 xymonnet now tests the address written in hosts.cfg, without looking the host's
 name up; only hosts listed as 0.0.0.0 still have their name resolved. The http
 and https tests on such a line connect to that address too, sending the URL's
-name as the Host, unless the URL gives its own address or goes through a proxy.
+name as the Host, unless the URL forces an address ("=IP") or goes through a
+proxy; on a 0.0.0.0 line they connect to the host's name, resolved, not the
+URL's, even when the URL is written as an address. A 0.0.0.0 line that only
+groups the URLs of other sites therefore needs one line per site, or an "=IP"
+in each URL.
 A host whose hosts.cfg address is out of date now fails its tests: correct the
 address, or write 0.0.0.0 to keep resolving the name. The testip tag and
 --dns=only are still accepted, but change nothing.
@@ -384,10 +388,8 @@ is monitored under.
 
 To keep an endpoint's expiry and cipher watched without the name check, test it
 by address: "https://10.0.0.5/" sends no servername (RFC 6066 forbids an IP
-there), so the name is not checked and the rest of "sslcert" is unchanged. This
-pins the address, so it suits an endpoint whose IP is fixed -- the appliance
-above -- but not a name that must keep following DNS: a dynamically resolved
-host would then be tested at whatever address was written, not its current one. To
+there), so the name is not checked and the rest of "sslcert" is unchanged; the
+test still connects where its hosts.cfg line says. To
 stop reporting the certificate at all, use the "nosslcert" tag, which drops the
 "sslcert" status. Both are described in hosts.cfg(5).
 

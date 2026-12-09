@@ -21,6 +21,10 @@
 #   D  0.0.0.0 localhost               still resolved
 #   E  127.0.0.2 web, URL with its own "=127.0.0.1"
 #                                      fetched from 127.0.0.1: "=IP" beats the line
+#   F  0.0.0.0 localhost, URL for nosuchname.invalid
+#                                      fetched from localhost resolved, Host: the
+#                                      URL's name -- the line's hostname, not the
+#                                      URL's, says where a 0.0.0.0 line connects
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -112,6 +116,16 @@ out=$(run "0.0.0.0 localhost # demoport")
 assert_contains "localhost.demoport green" "$out" "a 0.0.0.0 line was not resolved and tested"
 [ "$(resolved "$out")" -ge 1 ] || fail "a 0.0.0.0 line was not resolved"
 
+# F: a 0.0.0.0 line's URL test connects to the line's hostname, resolved;
+# the URL's name, which does not resolve, stays the Host:
+: >"$work/req.lo"
+out=$(run "0.0.0.0 localhost # http://nosuchname.invalid:$port1/")
+assert_contains "localhost.http green" "$out" "a URL test on a 0.0.0.0 line did not connect to the line's hostname"
+grep -qi '^Host: nosuchname.invalid' "$work/req.lo" \
+	|| fail "the URL test on a 0.0.0.0 line did not send its own name as Host: $(cat "$work/req.lo")"
+[ "$(resolved "$out")" = 1 ] \
+	|| fail "a 0.0.0.0 line's URL name was looked up besides its hostname ($(resolved "$out") names resolved, expected 1)"
+
 # B: an address DNS contradicts is still the one tested
 if start 127.0.0.2 lo2; then
 	printf '[demoport]\n   port %s\n' "$port" >"$work/home/etc/protocols.cfg"
@@ -123,4 +137,4 @@ else
 		"an address DNS contradicts: 127.0.0.2 cannot be bound here ($(cat "$work/err.lo2"))"
 fi
 
-pass "xymonnet tests the hosts.cfg address as given, even where DNS disagrees, with no lookup; a line's address serves its URL tests, which keep their name, unless a URL gives its own; 0.0.0.0 is resolved"
+pass "xymonnet tests the hosts.cfg address as given, even where DNS disagrees, with no lookup; a line's address serves its URL tests, which keep their name, unless a URL gives its own; 0.0.0.0 is resolved, and its URL tests connect to its hostname"
