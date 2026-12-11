@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# tests/libxymon/hostname-html-notrunc.sh
+# tests/web/hostname-html-notrunc.sh
 #
 # hostnamehtml() (lib/htmllog.c) wraps a host's display name and COMMENT in an
 # <A ...><FONT>...</FONT></A>. It used a fixed 4096-byte buffer, so a long name
@@ -25,7 +25,7 @@ lib=libxymon.a
 work=$(mktempdir)
 build_xymon_libs "$ROOT" "$work/libbuild.log" "$lib" libxymoncomm.a
 HARNESS_CFLAGS="-iquote $ROOT/include -iquote $ROOT/lib" \
-	build_harness "$work" "$work/harness" tests/libxymon/hostname-html-notrunc-harness.c "$lib" libxymoncomm.a
+	build_harness "$work" "$work/harness" tests/web/hostname-html-notrunc-harness.c "$lib" libxymoncomm.a
 
 # A display name well past the old 4096-byte buffer.
 dn=$(awk 'BEGIN { for (i = 0; i < 5000; i++) printf "D" }')

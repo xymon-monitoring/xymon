@@ -395,7 +395,11 @@ build_xymon_libs() {
 		return 0
 	fi
 	require_gnu_make
-	"$XYMON_MAKE" -C "$root/lib" "$@" >"$log" 2>&1 \
+	# PCREINCDIR is empty when "make -C lib" runs standalone, so an archive that
+	# pulls a PCRE object (loadalerts.o in libxymoncomm.a) cannot find <pcre2.h>
+	# where PCRE lives under a prefix (FreeBSD: /usr/local/include). Pass the
+	# configured tree's PCREINCDIR, as pcre_cflags() already does for a harness.
+	"$XYMON_MAKE" -C "$root/lib" PCREINCDIR="$(pcre_cflags "$root")" "$@" >"$log" 2>&1 \
 		|| { cat "$log" >&2; fail "cannot build $*"; }
 }
 

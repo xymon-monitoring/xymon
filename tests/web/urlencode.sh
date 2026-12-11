@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# tests/libxymon/urlencode.sh
+# tests/web/urlencode.sh
 #
 # urlencode() writes every byte but a letter or a digit as "%" and two hex
 # digits. It formatted the byte with "%0x" from a plain char: where char is
