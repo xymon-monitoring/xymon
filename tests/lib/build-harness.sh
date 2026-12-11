@@ -15,9 +15,12 @@
 # be named twice where a circular dependency needs it, as the plain
 # "$CC ... a.c lib.a" line did. The build's own compile and link flags come
 # from xymon_cflags/xymon_ldflags, and the PCRE2 libraries are resolved the way
-# build_xymond_worker resolves them and appended -- an unused -lpcre2-8 on a
-# harness that does not need it is harmless, and every harness that pulls in
-# libxymon.h needs it.
+# build_xymond_worker resolves them and appended: a server or localclient tree
+# compiles lib/loadalerts.h with <pcre2.h>, so a harness that pulls in
+# libxymon.h needs them there. A plain client tree (CLIENTONLY without
+# LOCALCLIENT) does not -- loadalerts.h leaves PCRE out and its libraries hold
+# no PCRE object -- and its build need not have PCRE installed, so nothing is
+# appended for it: a -lpcre2-8 there is not harmless, it fails the link.
 #
 # Extra compile flags -- an -iquote for a harness that includes a component's
 # private header, or a -D it sets -- go in HARNESS_CFLAGS, which the caller
@@ -39,15 +42,23 @@ build_harness() {
 	root=$(find_root)
 	cc=${CC:-cc}
 
-	# PCRELIBS: explicit env override first, then the configured tree's own
-	# setting (which carries any -L for a nonstandard install), then the bare
-	# library as a last resort -- the same order as build_xymond_worker.
-	pcre_libs=${PCRELIBS:-}
-	[ -n "$pcre_libs" ] || pcre_libs=$(xymon_makevar "$root" PCRELIBS)
-	[ -n "$pcre_libs" ] || pcre_libs="-lpcre2-8"
-
 	harness_cflags=$(xymon_cflags "$root")
 	harness_ldflags=$(xymon_ldflags "$root")
+
+	# PCRELIBS: explicit env override first, then the configured tree's own
+	# setting (which carries any -L for a nonstandard install), then the bare
+	# library as a last resort -- the same order as build_xymond_worker. A
+	# plain client tree has no PCRELIBS because it uses no PCRE, so the last
+	# resort is skipped there (the defines come from xymon_cflags).
+	pcre_libs=${PCRELIBS:-}
+	[ -n "$pcre_libs" ] || pcre_libs=$(xymon_makevar "$root" PCRELIBS)
+	if [ -z "$pcre_libs" ]; then
+		case " $harness_cflags " in
+			*" -DLOCALCLIENT"*) pcre_libs="-lpcre2-8" ;;
+			*" -DCLIENTONLY"*) ;;
+			*) pcre_libs="-lpcre2-8" ;;
+		esac
+	fi
 
 	sources=()
 	archives=()
