@@ -17,15 +17,17 @@ set -euo pipefail
 
 ROOT=$(find_root)
 require_c_buildenv "$ROOT"
-lib=libxymon.a
-[ -f "$(xymon_lib "$ROOT" "$lib")" ] || lib=libxymonclient.a
-[ -f "$(xymon_lib "$ROOT" "$lib")" ] \
+# anchorsafe()/rfc2047_decode() live in misc.c/encoding.c, which every variant
+# builds into libxymonclient.a; link the client libraries so the harness builds
+# on a plain client too, instead of the server libxymoncomm.a (loadalerts.o,
+# PCRE) a client has no part of.
+[ -f "$(xymon_lib "$ROOT" libxymonclient.a)" ] && [ -f "$(xymon_lib "$ROOT" libxymonclientcomm.a)" ] \
 	|| skip "tree not built (run make first; the post-build CI suite covers this)"
 
 work=$(mktempdir)
-build_xymon_libs "$ROOT" "$work/libbuild.log" "$lib" libxymoncomm.a
+build_xymon_libs "$ROOT" "$work/libbuild.log" libxymonclient.a libxymonclientcomm.a
 HARNESS_CFLAGS="-iquote $ROOT/include -iquote $ROOT/lib" \
-	build_harness "$work" "$work/harness" tests/libxymon/anchorsafe-harness.c "$lib" libxymoncomm.a
+	build_harness "$work" "$work/harness" tests/libxymon/anchorsafe-harness.c libxymonclient.a libxymonclientcomm.a
 
 export LC_ALL=C	# compare bytes, whatever the locale
 

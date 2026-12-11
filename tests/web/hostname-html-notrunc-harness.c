@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later                                  */
 /*
- * tests/libxymon/hostname-html-notrunc-harness.c -- for hostname-html-notrunc.sh
+ * tests/web/hostname-html-notrunc-harness.c -- for hostname-html-notrunc.sh
  *
  * Loads argv[1] as hosts.cfg and prints hostnamehtml(argv[2], NULL, 0). A host
  * with a very long display name makes the wrapped <A ...><FONT>...</FONT></A>
