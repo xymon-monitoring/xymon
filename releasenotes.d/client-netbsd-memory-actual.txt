@@ -1,0 +1,16 @@
+client -- NetBSD memory status shows an Actual/Virtual row
+----------------------------------------------------------
+
+Concerned: NetBSD hosts. Their memory status had only Real/Physical,
+which stays near 100% because NetBSD fills free memory with the page
+cache, so MEMACT could not be used. The NetBSD client now also sends the
+memory in use without the page cache (file and executable pages), and
+the server shows it as Actual/Virtual, graphed and checked against
+MEMACT as on Linux. An older client sends no such line and keeps the
+two rows it had; an older server ignores the line.
+
+The new row needs both client and server updated. From then on the
+MEMACT thresholds, 90 and 97 percent by default, apply to these hosts,
+so one that is short of memory can turn yellow or red. To keep the
+colour as it was, give the host MEMACT 101 101 in analysis.cfg. A host
+that ran a separate script for this figure can drop it.

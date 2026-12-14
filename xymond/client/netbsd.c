@@ -78,6 +78,7 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	if (meminfostr) {
 		unsigned long memphystotal, memphysfree, memphysused;
 		unsigned long memswaptotal, memswapfree, memswapused;
+		long memphysactual = -1;
 		int found = 0;
 
 		memphystotal = memphysfree = memphysused = 0;
@@ -86,13 +87,17 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 		p = strstr(meminfostr, "Total:"); if (p) { memphystotal = atol(p+6); found++; }
 		p = strstr(meminfostr, "Free:");  if (p) { memphysfree  = atol(p+5); found++; }
 		memphysused = memphystotal - memphysfree;
+		/* Optional: a client before 4.3.32 sends no "Actual:" line, and
+		   then there is no Actual/Virtual row */
+		p = strstr(meminfostr, "Actual:"); if (p) memphysactual = atol(p+7);
 		p = strstr(meminfostr, "Swaptotal:"); if (p) { memswaptotal = atol(p+10); found++; }
 		p = strstr(meminfostr, "Swapused:");  if (p) { memswapused  = atol(p+9); found++; }
 		memswapfree = memswaptotal - memswapused;
 
 		if (found == 4) {
 			unix_memory_report(hostname, clienttype, os, hinfo, fromline, timestr,
-				   memphystotal, memphysused, -1, -1, memswaptotal, memswapused);
+				   memphystotal, memphysused, memphystotal, memphysactual,
+				   memswaptotal, memswapused);
 		}
 	}
 

@@ -1,6 +1,7 @@
 /*----------------------------------------------------------------------------*/
 /* Xymon memory information tool for NetBSD.                                  */
-/* This tool retrieves information about the total and free RAM.              */
+/* This tool retrieves information about the total, free and actually used   */
+/* RAM, and the swap space.                                                   */
 /*                                                                            */
 /* Copyright (C) 2005-2011 Henrik Storner <henrik@hswn.dk>                    */
 /*                                                                            */
@@ -16,6 +17,7 @@ static char rcsid[] = "$Id$";
 #include <sys/sysctl.h>
 #include <sys/vmmeter.h>
 #include <sys/swap.h>
+#include <uvm/uvm_extern.h>
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -30,6 +32,9 @@ int main(int argc, char *argv[])
 
 	int vm_vmtotal[] = { CTL_VM, VM_METER };
 	struct vmtotal vmdata;
+
+	struct uvmexp_sysctl uvmdata;
+	int haveuvm;
 
 	size_t len;
 	int result;
@@ -47,6 +52,14 @@ int main(int argc, char *argv[])
 
 	len = sizeof(vmdata);
 	result = sysctl(vm_vmtotal, sizeof(vm_vmtotal) / sizeof(*vm_vmtotal), &vmdata, &len, NULL, 0);
+
+	/* vm.uvmexp2 counts the page cache: file pages (the buffer cache lives
+	   there) and executable pages. They are reclaimed on demand, so NetBSD
+	   shows nearly all RAM as used once the cache has grown. Looked up by
+	   name, so no MIB macro is needed; when it fails, no "Actual:" line
+	   is sent and the server shows the Real/Physical row only. */
+	len = sizeof(uvmdata);
+	haveuvm = (sysctlbyname("vm.uvmexp2", &uvmdata, &len, NULL, 0) == 0);
 
 	/* Get swap statistics */
 	swapcount = swapctl(SWAP_NSWAP, NULL, 0);
@@ -67,6 +80,19 @@ int main(int argc, char *argv[])
 	// printf("Pagesize:%d\n", pagesize);
 	printf("Total:%d\n", (physmem / (1024 * 1024)));
 	printf("Free:%d\n", (pagesize / 1024)*(vmdata.t_free / 1024));
+	if (haveuvm) {
+		/* Actual: all of physmem but the free and page-cache pages. Taken
+		   from physmem rather than uvmexp's npages, so that it has the
+		   same base as "Total:"; what the kernel took before UVM counted
+		   pages is in use, and counts as such. */
+		int64_t totalmb = physmem / (1024 * 1024);
+		int64_t availmb = ((uvmdata.free + uvmdata.filepages + uvmdata.execpages) * uvmdata.pagesize) / (1024 * 1024);
+		int64_t actualmb = totalmb - availmb;
+
+		/* The counters are read at slightly different moments */
+		if (actualmb < 0) actualmb = 0;
+		printf("Actual:%lld\n", (long long)actualmb);
+	}
 	printf("Swaptotal:%lu\n", swaptotal);
 	printf("Swapused:%lu\n", swapused);
 
