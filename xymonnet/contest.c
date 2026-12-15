@@ -68,7 +68,7 @@ static tcptest_t *thead = NULL;
 int shuffletests = 0;
 int sslincludecipherlist = 1;
 int sslshowallciphers = 0;
-int snienabled = 1;	/* Set by --sni; nothing reads it now (an https test always sends the URL's host) -- see hosts.cfg(5) */
+int snienabled = 1;	/* Set by --sni; nothing reads it: a TLS test sends its name unless it is a full IPv4 or IPv6 address -- see hosts.cfg(5) */
 
 static svcinfo_t svcinfo_http  = { "http", NULL, 0, NULL, 0, 0, (TCP_GET_BANNER|TCP_HTTP), 80 };
 static svcinfo_t svcinfo_https = { "https", NULL, 0, NULL, 0, 0, (TCP_GET_BANNER|TCP_HTTP|TCP_SSL), 443 };

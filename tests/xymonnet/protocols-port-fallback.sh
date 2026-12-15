@@ -2,9 +2,9 @@
 # A protocols.cfg section without a port line is still tested, on the port the
 # host's /etc/services gives its name, and the log says to add one.
 #
-# An upgrade keeps the sections already in protocols.cfg, and the [smtps],
-# [amqp] and [amqps] shipped before 4.3.31 had no port line: they took theirs
-# from /etc/services. Without the fallback they would stop being tested on an
+# An older protocols.cfg, or a section copied back from protocols.cfg.bak after
+# an upgrade, may have none: the [smtps], [amqp] and [amqps] shipped before
+# 4.3.31 had no port line, and took theirs from /etc/services. Without the fallback they would stop being tested on an
 # upgraded server; without the warning nobody would know to fix them. A port
 # line still wins, and a name /etc/services does not know is still refused.
 
