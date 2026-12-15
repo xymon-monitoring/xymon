@@ -69,6 +69,21 @@ export MACHINEDOTS SERVEROSTYPE XYMONOSSCRIPT XYMONCLIENTHOME CONFIGCLASS
 MACHINE="`echo $MACHINEDOTS | sed -e 's/\./,/g'`"
 export MACHINE
 
+# launcher_running PID -- true while xymonlaunch PID still executes. kill -0
+# alone answers for a zombie too, and in a container whose PID 1 never reaps,
+# an xymonlaunch that has exited stays one for good: it counts as gone. Its
+# state is read from ps, as stat on Linux and the BSDs and as s on Solaris;
+# where ps gives neither, kill -0 decides.
+launcher_running()
+{
+	kill -0 $1 2>/dev/null || return 1
+	st=`ps -o stat= -p $1 2>/dev/null || ps -o s= -p $1 2>/dev/null`
+	case "$st" in
+		*Z*) return 1 ;;
+	esac
+	return 0
+}
+
 case "$CMD" in
   "start")
   	if test ! -w $XYMONCLIENTHOME/logs; then
@@ -82,7 +97,16 @@ case "$CMD" in
 
   	if test -s $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid; then
 		echo "Xymon client already running, re-starting it"
-		$0 --hostname="$MACHINEDOTS" stop
+		oldpid=`cat $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid`
+		$0 --hostname="$MACHINEDOTS" stop || { echo "Not starting the Xymon client beside the one still stopping"; exit 1; }
+		# stop waited for xymonlaunch to exit: a pidfile naming another
+		# running launcher now is from a start run meanwhile, which this
+		# one must neither remove nor start beside.
+		newpid=`cat $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid 2>/dev/null`
+		if test -n "$newpid" && test "$newpid" != "$oldpid" && launcher_running $newpid; then
+			echo "Xymon client was started meanwhile (xymonlaunch PID $newpid)"
+			exit 0
+		fi
 		rm -f $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid
 	fi
 
@@ -99,8 +123,23 @@ case "$CMD" in
 
   "stop")
   	if test -s $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid; then
-		kill `cat $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid`
-		echo "Xymon client stopped"
+		pid=`cat $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid`
+		kill $pid
+		# xymonlaunch waits up to 30 seconds for its tasks to exit: wait
+		# for it in turn, so that a restart does not start the next one
+		# beside them.
+		n=0
+		while launcher_running $pid && test $n -lt 35
+		do
+			sleep 1
+			n=`expr $n + 1`
+		done
+		if launcher_running $pid; then
+			echo "Xymon client is still stopping after 35 seconds (xymonlaunch PID $pid)"
+			exit 1
+		else
+			echo "Xymon client stopped"
+		fi
 	else
 		echo "Xymon client not running"
 	fi
@@ -108,7 +147,7 @@ case "$CMD" in
 
   "restart")
   	if test -s $XYMONCLIENTHOME/logs/clientlaunch.$MACHINEDOTS.pid; then
-		$0 --hostname="$MACHINEDOTS" stop
+		$0 --hostname="$MACHINEDOTS" stop || { echo "Not starting the Xymon client beside the one still stopping"; exit 1; }
 	else
 		echo "Xymon client not running, continuing to start it"
 	fi

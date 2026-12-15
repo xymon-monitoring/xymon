@@ -128,6 +128,17 @@ be used for the month and day-of-week fields. An asterisk is a
 wildcard. So in the example above, this job would run once a
 month, at 4:30 AM on the 1st day of the month.
 
+A task with a non-zero INTERVAL or a CRONDATE runs in a process group
+of its own. Whenever xymonlaunch stops it -- MAXTIME exceeded, the task
+it NEEDS ending, the task leaving this file, or xymonlaunch itself
+stopping -- the SIGTERM goes to that whole group, so whatever the task
+started receives it too; something that ignores it is not killed. A
+task without either keyword is signalled alone, and what it started is
+left running. A command such a task starts and that must keep
+running has to leave the group, for instance with
+.I setsid(1)
+where the system provides it.
+
 The \fBENVFILE\fR setting points to a file with definitions of
 environment variables. Before running the task, xymonlaunch will
 setup all of the environment variables listed in this file.
