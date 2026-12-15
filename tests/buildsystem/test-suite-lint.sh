@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# tests/buildsystem/test-suite-portability.sh
+# tests/buildsystem/test-suite-lint.sh
 #
 # A test over the tests. Every rule here is a failure the suite actually had,
-# each found by a BSD or macOS runner after passing on Linux -- which is the
-# expensive way to learn it. They are cheap to check statically, so they are
+# each found by a lane after passing on a developer's Linux box -- most by a
+# BSD or macOS runner -- which is the expensive way to learn it. They are cheap to check statically, so they are
 # checked here, on every platform, before the slow lanes get a chance.
 #
 # Comment lines are skipped: several tests explain in a comment why they avoid
@@ -62,7 +62,7 @@ report() {
 		# the rule could only be satisfied by deleting the definition.
 		case $rule in
 		  runner-only-helper) [ "$f" = "$ROOT/tests/testsuite" ] && continue ;;
-		  make-tree-*) [ "$f" = "$ROOT/tests/lib/assert.sh" ] && continue ;;
+		  make-tree-*|tree-find) [ "$f" = "$ROOT/tests/lib/assert.sh" ] && continue ;;
 		esac
 		# install-static-wwwdir tests the make build's own install, and the
 		# INSTALLSTATICWWWDIR it checks is computed by build/Makefile.rules,
@@ -88,6 +88,10 @@ report() {
 			num = substr($0, RSTART + 1, RLENGTH - 2)
 			text = substr($0, RSTART + RLENGTH)
 			if (text ~ /^[[:space:]]*#/) next
+			# A dry run (make -n) of the tree builds nothing: it rebuilds
+			# no archive and mixes no two builds, which is what make-tree-lib
+			# is about, so it passes. A real build invocation carries no -n.
+			if (rule == "make-tree-lib" && text ~ /(^|[[:space:]])-[A-Za-z]*n([[:space:]]|$)/) next
 			if (index(path, root) == 1) path = substr(path, length(root) + 1)
 			printf "%s\t%s:%s\t%s\n", rule, path, num, why
 		}' >>"$work/violations"
@@ -124,6 +128,14 @@ report "gnu-only" 'sed +-i|grep +[^|]*--include|grep +-[a-zA-Z]*P|stat +-c|readl
 # a test needs.
 report "cp-preserve" '(^|[^[:alnum:]_])cp +-[[:alnum:]]*[pa]' \
 	"cp -p/-a fails copying from ZFS to tmpfs (Solaris); a plain cp keeps the mode bits"
+
+# A test that walks the source tree goes through tree_find (tests/lib/assert.sh),
+# which leaves out .git and quilt's .pc. A Debian package build applies its
+# patches with quilt, and .pc then holds the original of every patched file: a
+# find of its own read each one twice, the second time as it was before the
+# patch, and strncat-bounds counted the backups as new files (#977).
+report "tree-find" '(^|[^[:alnum:]_])find +"?[$][{]?(ROOT|root)[}]?([/"[:space:]]|$)|cd +"?[$][{]?(ROOT|root)[}]?"? *&& *find ' \
+	"walks the source tree with find, which reads quilt's .pc backups too; use tree_find ROOT EXPRESSION"
 
 # GNU-only regex escapes. The BSD greps take \b as a literal b, so a rule
 # written with it silently matches nothing there -- which is how this very
@@ -441,6 +453,20 @@ check_cleanup_fn() {
 
 for f in $files; do check_cleanup_fn "$f" "$work/violations"; done
 
+# configure stops at its GNU make check before any probe: a test that runs it
+# calls configure_make first, which hands it gmake on the BSDs and skips where
+# there is none, instead of failing for a reason it is not about (#1043).
+# check_configure_make FILE OUT -- append this file's violation to OUT.
+check_configure_make() {
+	local f=$1 out=$2
+	grep -vE '^[[:space:]]*#' "$f" 2>/dev/null | grep -qE '\./configure' || return 0
+	grep -qE '^[[:space:]]*configure_make([[:space:]]|$)' "$f" && return 0
+	printf 'configure-make\t%s\t%s\n' "${f#"$ROOT"/}" \
+		"runs configure without configure_make first; without GNU make it fails instead of skipping (#1043)" >>"$out"
+}
+
+for f in $files; do check_configure_make "$f" "$work/violations"; done
+
 # A script of the tree run as a command needs its #! to resolve, and bash is
 # /usr/local/bin/bash on the BSDs: updmanver-every-page.sh ran build/updmanver
 # for its #!/bin/bash and failed on every FreeBSD lane with "bad interpreter".
@@ -468,8 +494,65 @@ check_bash_shebang() {
 
 for f in $files; do check_bash_shebang "$f" "$work/violations" "$ROOT"; done
 
+# A start in the background empties its log in the child, after the fork, so a
+# wait that greps that log for a readiness line can read what the previous
+# start left and go on before the new process is up (tests/README.md, "A log
+# polled for a readiness line is emptied in the parent before each start").
+# It failed xymonproxy-addresses.sh on an Alpine lane. A start runs more than
+# once when it sits in a function or a loop, and that is where it is reported:
+# such a start, a grep of the same file after it in that function or loop, and
+# no ": >FILE" or "rm -f FILE" before it there.
+# check_readiness_log FILE OUT -- append this file's violations to OUT.
+check_readiness_log() {
+	local f=$1 out=$2 n
+	# [ \t], not [[:space:]]: older mawks have no character classes.
+	awk '
+	{ line[NR] = $0 }
+	END {
+		fs = 0; depth = 0
+		for (i = 1; i <= NR; i++) {
+			if (line[i] ~ /^[A-Za-z_][A-Za-z0-9_]*\(\)[ \t]*\{/) fs = i
+			if (line[i] ~ /^}/) { for (j = fs; fs && j <= i; j++) fend[j] = i; fs = 0 }
+			if (fs) fstart[i] = fs
+			if (line[i] ~ /^[ \t]*#/) continue
+			if (line[i] ~ /(^|[;&|( \t])(for|while|until)[ \t]/ && line[i] !~ /(^|[; \t])done([; \t]|$)/) stack[++depth] = i
+			if (depth) lstart[i] = stack[depth]
+			if (line[i] ~ /^[ \t]*done([; \t)|]|$)/ && depth) {
+				for (j = stack[depth]; j <= i; j++) if (!(j in lend)) lend[j] = i
+				depth--
+			}
+		}
+		for (i = 1; i <= NR; i++) {
+			if (line[i] ~ /^[ \t]*#/) continue
+			buf = line[i]; start = i
+			while (buf ~ /\\$/ && i < NR) { sub(/\\$/, "", buf); i++; buf = buf " " line[i] }
+			if (!match(buf, />[ \t]*"?[$A-Za-z0-9_{}\/.-]+"?[ \t]+2>&1[ \t]*&[ \t]*$/)) continue
+			file = substr(buf, RSTART + 1, RLENGTH - 1)
+			sub(/[ \t]+2>&1.*$/, "", file); gsub(/[ \t"]/, "", file)
+			if (start in fstart) { s = fstart[start]; e = fend[start] }
+			else if (start in lstart) { s = lstart[start]; e = lend[start] }
+			else continue
+			waits = 0
+			for (j = i + 1; j <= e; j++)
+				if (line[j] !~ /^[ \t]*#/ && line[j] ~ /(^|[^A-Za-z0-9_-])grep[ \t]/ && index(line[j], file)) waits = 1
+			if (!waits) continue
+			cleared = 0
+			for (j = s; j < start; j++)
+				if (index(line[j], file) && (line[j] ~ /^[ \t]*:[ \t]*>/ || line[j] ~ /rm[ \t]+-f/)) cleared = 1
+			if (!cleared) print start
+		}
+	}
+	' "$f" |
+	while IFS= read -r n; do
+		printf 'readiness-log\t%s\t%s\n' "${f#"$ROOT"/}:$n" \
+			'a start repeated in a function or loop, whose log is then grepped, empties that log only in the background child; empty it in the parent first (: >FILE), tests/README.md' >>"$out"
+	done
+}
+
+for f in $files; do check_readiness_log "$f" "$work/violations"; done
+
 if [ -s "$work/violations" ]; then
-	printf 'portability rules broken by the test suite:\n\n' >&2
+	printf 'test-suite lint rules broken:\n\n' >&2
 	sort "$work/violations" | awk -F'\t' '{ printf "  [%s] %s\n      %s\n", $1, $2, $3 }' >&2
 	fail "$(wc -l <"$work/violations" | tr -d ' ') violation(s); see above"
 fi
@@ -495,10 +578,11 @@ probe="$work/probe.sh"
 	printf 'out=$("$XYMON_MAKE" -s -C "$ROOT" -f Makefile -f - probe <<EOF)\n'
 	printf 'rrdtool lastupdate x.rrd\n'
 	printf 'exec {fd}>/dev/null\n'
+	printf 'src=$(find "$ROOT" -name x.c)\n'
 } >"$probe"
 probe_pattern=$(IFS='|'; printf '%s' "${__rule_patterns[*]}")
 hits=$(grep -cE "$probe_pattern" "$probe")
-assert_equal "17" "$hits" "the rule patterns no longer match the constructs they are meant to catch"
+assert_equal "18" "$hits" "the rule patterns no longer match the constructs they are meant to catch"
 
 # And not over-eager: the helpers that replace those, and a test that only
 # asks whether the make tree is there, match none of the patterns.
@@ -509,6 +593,7 @@ fine="$work/fine.sh"
 	printf 'cc x.c "$(xymon_lib "$ROOT" libxymon.a)"\n'
 	printf '[ -f "$ROOT/Makefile" ] || skip "tree not configured"\n'
 	printf '"$XYMON_MAKE" -C "$ROOT" install PKGBUILD=1\n'
+	printf 'cfiles=$(tree_find "$ROOT" -type f -name "*.c")\n'
 } >"$fine"
 assert_equal "0" "$(grep -cE "$probe_pattern" "$fine" || true)" \
 	"a rule fires on the helpers that replace what it forbids, or on a test of the make build itself"
@@ -528,6 +613,21 @@ assert_equal "1" "$(wc -l <"$work/cleanup-violations" | tr -d " ")" \
 	"the cleanup-function rule should report the one function that kills without waiting, and only it"
 assert_contains "stop_bare()" "$(cat "$work/cleanup-violations")" \
 	"the cleanup-function rule reported the wrong function"
+
+# The configure-make rule the same way: a test running configure without
+# configure_make is reported; one calling it, or only naming configure in a
+# comment, is not.
+: >"$work/cm-violations"
+printf '#!/usr/bin/env bash\n./configure --server </dev/null\n' >"$work/cm-bare.sh"
+printf '#!/usr/bin/env bash\nconfigure_make\n./configure --server </dev/null\n' >"$work/cm-ok.sh"
+printf '#!/usr/bin/env bash\n# runs ./configure elsewhere\n' >"$work/cm-comment.sh"
+for f in "$work"/cm-bare.sh "$work"/cm-ok.sh "$work"/cm-comment.sh; do
+	check_configure_make "$f" "$work/cm-violations"
+done
+assert_equal "1" "$(wc -l <"$work/cm-violations" | tr -d " ")" \
+	"the configure-make rule should report the one test running configure without configure_make, and only it"
+assert_contains "cm-bare.sh" "$(cat "$work/cm-violations")" \
+	"the configure-make rule reported the wrong test"
 
 # The link-flags rule the same way, including the bypass it used to allow: the
 # helpers named in a comment and nowhere else.
@@ -679,5 +779,24 @@ shfile="$work/shebang.sh"
 check_bash_shebang "$shfile" "$work/shebang-violations" "$shroot"
 assert_equal "1" "$(wc -l <"$work/shebang-violations" | tr -d " ")" \
 	"the bash-shebang rule should report the one #!/bin/bash script run directly, and only it"
+
+# The readiness-log rule the same way: a start repeated in a function or a
+# loop, whose log is grepped after it, is reported; the same start with its log
+# emptied first (": >" or "rm -f"), a start run once, and a wait on a socket
+# are not.
+rlfile="$work/readiness.sh"
+{
+	printf '#!/usr/bin/env bash\n'
+	printf 'bad() {\n\t"$P" --listen="$1" \\\n\t\t>"$work/p.log" 2>&1 &\n\tgrep -q Listening "$work/p.log"\n}\n'
+	printf 'for try in 1 2; do\n\t"$P" >"$work/q.log" 2>&1 &\n\tgrep -q Listening "$work/q.log" && break\ndone\n'
+	printf 'emptied() {\n\t: >"$work/r.log"\n\t"$P" >"$work/r.log" 2>&1 &\n\tgrep -q Listening "$work/r.log"\n}\n'
+	printf 'removed() {\n\trm -f "$work/s.log"\n\t"$P" >"$work/s.log" 2>&1 &\n\tgrep -q Listening "$work/s.log"\n}\n'
+	printf 'socket() {\n\t"$P" >"$work/t.log" 2>&1 &\n\t[ -S "$sock" ] || cat "$work/t.log"\n}\n'
+	printf '"$P" >"$work/u.log" 2>&1 &\ngrep -q Listening "$work/u.log"\n'
+} >"$rlfile"
+: >"$work/rl-violations"
+check_readiness_log "$rlfile" "$work/rl-violations"
+assert_equal "3 8" "$(cut -f2 "$work/rl-violations" | sed 's/.*://' | tr '\n' ' ' | sed 's/ $//')" \
+	"the readiness-log rule no longer reports exactly the start repeated in a function and the one in a loop whose log is grepped (and not one whose log is emptied first, one run once, or a wait on a socket)"
 
 pass "the test suite keeps to bash 3.2, portable tool flags, the configured build flags, and one lane per client"

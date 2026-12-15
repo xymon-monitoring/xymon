@@ -117,7 +117,14 @@ Section: Maintenance Commands (8)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a
     <p class="Pp"></p>
   </dd>
   <dt id="SIGTERM"><a class="permalink" href="#SIGTERM"><b>SIGTERM</b></a></dt>
-  <dd>Stops the tasks, removes their PIDFILEs, and exits.
+  <dd>Sends SIGTERM to the tasks, removes their PIDFILEs and its own --pidfile
+      while that still names it, and waits for the tasks to exit before exiting
+      itself. A task still running 30 seconds later is left running, and
+      xymonlaunch exits without it. What waits for xymonlaunch to exit before
+      starting it again, as systemd does, therefore does not start new tasks
+      beside the old ones; a script that only sends the signal and starts it
+      again does not get that. Only the tasks themselves are waited for, not the
+      processes a task has started, such as the worker of a xymond_channel.
     <p class="Pp"></p>
   </dd>
 </dl>

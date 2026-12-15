@@ -19,10 +19,26 @@ pass/skip/fail summary (exit `0` = pass, `77` = skip, anything else = fail).
 Output adapts on its own: plain text on a terminal, GitHub Actions annotations
 under CI — the workflow and a developer run the exact same runner.
 
-Once the tree is configured, `make test` runs the same thing. A single
-test also runs standalone — what reviewers do:
+Once the tree is configured, `make test` runs the same thing. To run a subset,
+give the runner a selector — a glob matched against each discovered test's
+path, that path without the `tests/` prefix, its basename, or its stem:
+
+    ./tests/testsuite xymonnet/*          # one area
+    ./tests/testsuite '*cpu*'             # by substring
+    ./tests/testsuite tls-handshake-cpu   # one test, by stem
+
+A selected test runs under the same per-test watchdog as a full run, so it
+cannot outlive `XYMON_TESTS_TIMEOUT` and leak a backgrounded child. A selector
+that matches nothing is an error, and a selector cannot be combined with
+`XYMON_TESTS_STRICT` (the coverage floor is a property of the whole suite).
+
+A single test also runs standalone — the quickest edit loop:
 
     ./tests/client/fs-filter-linux.sh
+
+but a standalone run has no runner and so no watchdog: a test that hangs there
+leaves whatever it backgrounded running. Prefer the selector when a test (or
+the probe it drives) might not return.
 
 `bash` is a hard prerequisite of the suite (every test uses it; see
 Conventions). The runner itself is POSIX sh, and on a host without bash it
@@ -193,7 +209,7 @@ maintenance.
   The first command is `set -euo pipefail`. POSIX `sh` is not a goal
   for tests: the floor is bash 3.2. The tools they call must still
   behave the same on every platform;
-  `tests/buildsystem/test-suite-portability.sh` enforces that.
+  `tests/buildsystem/test-suite-lint.sh` enforces that.
 - **Quiet on success, verbose on failure.** Don't print per-step
   progress on the happy path; CI logs are noisy enough. On failure
   the `fail` helper prints to stderr and exits, which is usually
@@ -255,7 +271,7 @@ maintenance.
   helper -- `fs_mounts`, `fs_filesystems`, `fs_procname`,
   `fs_procalive` -- which the
   test replaces *by name* with `fsf_stub_helper`, never by rewriting the
-  path the helper reads. `tests/buildsystem/test-suite-portability.sh`
+  path the helper reads. `tests/buildsystem/test-suite-lint.sh`
   enforces both halves.
   That leaves the helpers' own bodies covered by nothing, since every
   stubbed test throws them away. Close that with a **native test**: one
@@ -280,7 +296,7 @@ maintenance.
   translation changes -- an exit status, a file or host name, a number -- or
   runs that command with `LC_ALL=C`. `tests/buildsystem/pin-check.sh` once
   looked for git's "CONFLICT", which a German git writes "KONFLIKT" (#628);
-  `test-suite-portability.sh` now refuses such an assertion. Xymon's own
+  `test-suite-lint.sh` now refuses such an assertion. Xymon's own
   messages are not translated, `strerror` text included, since Xymon never
   calls `setlocale`, so a test may assert on them.
 - **No persistent side effects.** Use `mktemp -d` for scratch space and
@@ -352,6 +368,9 @@ maintenance.
   starts are meant to fail included: a start added after a successful one
   would otherwise reopen the race. `start_xymond()`
   (tests/lib/xymond-daemon.sh) waits on a ping instead and needs nothing.
+  `tests/buildsystem/test-suite-lint.sh` refuses the shape it can see:
+  a start in a function or a loop, its log grepped after it, and not emptied
+  before it there.
 - **A test fails when its fix is absent -- or says why it doesn't.** That
   is what makes it a regression test rather than a green tick, and it is
   worth asserting deliberately: prefer an assertion about what only the

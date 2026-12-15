@@ -63,29 +63,15 @@ static int parse_query(void)
 }
 
 /*
- * Print text from a status, an acknowledgement or a disable as XML character
- * data: inside CDATA, with each "]]>"
- * split across two sections so the text cannot end the section, and with the
- * control characters XML does not allow (all below 0x20 but tab, newline and
- * carriage return) left out, so one stray byte cannot make the document
- * unreadable.
+ * Print text as XML character data, in the feed's charset: xmlquoted() in lib/
+ * does the work (CDATA with "]]>" split, or & < > as entities, control bytes
+ * dropped, and under UTF-8 each byte that is not well-formed UTF-8 shown as
+ * U+FFFD so one stray byte cannot break the feed). Shared with perfdata and
+ * xymond's XML replies.
  */
-static void print_cdata(FILE *output, char *s)
+static void print_xml(FILE *output, char *s, int cdata)
 {
-	fprintf(output, "<![CDATA[");
-	for (; (*s); s++) {
-		if ((strncmp(s, "]]>", 3) == 0)) {
-			fprintf(output, "]]]]><![CDATA[>");
-			s += 2;
-		}
-		else if (((unsigned char)*s < 0x20) && (*s != '\t') && (*s != '\n') && (*s != '\r')) {
-			continue;
-		}
-		else {
-			fputc(*s, output);
-		}
-	}
-	fprintf(output, "]]>");
+	fputs(xmlquoted(s, htmlcontentutf8(), cdata), output);
 }
 
 char *extractline(char *ptn, char **src)
@@ -201,8 +187,8 @@ int main(int argc, char **argv)
 	/* Load the critical config */
 	if (criticalconfig) load_critconfig(criticalconfig);
 
-	fprintf(output, "Content-type: text/xml\n\n");
-	fprintf(output, "<?xml version='1.0' encoding='ISO-8859-1'?>\n");
+	fprintf(output, "Content-type: text/xml; charset=%s\n\n", htmlcontentcharset());
+	fprintf(output, "<?xml version='1.0' encoding='%s'?>\n", htmlcontentcharset());
 	fprintf(output, "<StatusBoard>\n");
 
 	/* Step through the status board, one line at a time */
@@ -247,8 +233,13 @@ int main(int argc, char **argv)
 			if (txt) {
 				/* We have all data */
 				fprintf(output, "<ServerStatus>\n");
-				fprintf(output, "  <Servername>%s</Servername>\n", hostname);
-				fprintf(output, "  <Type>%s</Type>\n", testname);
+				/* Under --ghosts=allow, the sending machine names the host */
+				fprintf(output, "  <Servername>");
+				print_xml(output, hostname, 0);
+				fprintf(output, "</Servername>\n");
+				fprintf(output, "  <Type>");
+				print_xml(output, testname, 0);
+				fprintf(output, "</Type>\n");
 				fprintf(output, "  <Status>%s</Status>\n", color);
 				fprintf(output, "  <LastChange>%s</LastChange>\n", lastchange);
 				fprintf(output, "  <LogTime>%s</LogTime>\n", logtime);
@@ -261,11 +252,11 @@ int main(int argc, char **argv)
 
 					fprintf(output, "  <AckTime>%s</AckTime>\n", acktime);
 					fprintf(output, "  <AckText>");
-					print_cdata(output, ackmsg);
+					print_xml(output, ackmsg, 1);
 					fprintf(output, "</AckText>\n");
 					if (ackedby) {
 						fprintf(output, "  <AckedBy>");
-						print_cdata(output, ackedby);
+						print_xml(output, ackedby, 1);
 						fprintf(output, "</AckedBy>\n");
 					}
 				}
@@ -278,25 +269,27 @@ int main(int argc, char **argv)
 
 					fprintf(output, "  <DisableTime>%s</DisableTime>\n", distime);
 					fprintf(output, "  <DisableText>");
-					print_cdata(output, dismsg);
+					print_xml(output, dismsg, 1);
 					fprintf(output, "</DisableText>\n");
 					if (disabledby) {
 						fprintf(output, "  <DisabledBy>");
-						print_cdata(output, disabledby);
+						print_xml(output, disabledby, 1);
 						fprintf(output, "</DisabledBy>\n");
 					}
 				}
 				/* The first line is written by the monitored host: never raw */
 				fprintf(output, "  <MessageSummary>");
-				print_cdata(output, txt);
+				print_xml(output, txt, 1);
 				fprintf(output, "</MessageSummary>\n");
 				if (msg) {
 					nldecode(msg);
 					fprintf(output, "  <Message>");
-					print_cdata(output, msg);
+					print_xml(output, msg, 1);
 					fprintf(output, "</Message>\n");
 				}
-				fprintf(output, "  <DetailURL><![CDATA[%s]]></DetailURL>\n", hostsvcurl(hostname, testname, 0));
+				fprintf(output, "  <DetailURL>");
+				print_xml(output, hostsvcurl(hostname, testname, 0), 1);
+				fprintf(output, "</DetailURL>\n");
 				fprintf(output, "</ServerStatus>\n");
 			}
 		}

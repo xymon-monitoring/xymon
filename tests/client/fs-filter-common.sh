@@ -257,6 +257,10 @@ _pick() {
 }
 _rows=\$(_pick)
 if [ -z "\$_rows" ]; then
+	# FSF_DF_EMPTY_RC: what this OS's df does with nothing left to report.
+	# Linux and OpenBSD exit 1; FreeBSD and NetBSD print nothing and exit 0
+	# (seen on Linux/GNU df, OpenBSD 7.9, FreeBSD 15.1, NetBSD 11.0).
+	[ "${FSF_DF_EMPTY_RC:-1}" = 0 ] && exit 0
 	echo "df: no file systems processed" >&2
 	exit 1
 fi
@@ -369,12 +373,12 @@ fsf_selfcheck() {
 	esac
 }
 
-# fsf_assert_loud REPORT MSG -- the section must not read as green. Two
+# fsf_assert_loud REPORT MSG -- the section must not read as nothing wrong. Two
 # spellings are equally loud and a client may use either: the "collection
 # failed" marker (the column goes yellow) or one 100%-full unmeasured row
 # per mount (the column goes red). What is forbidden is the third case -- an
 # empty section. The server does not read that the same way in both reports:
-# for [inode] it is green outright ("No filesystems reporting inode data",
+# for [inode] it is clear outright ("No filesystems reporting inode data",
 # unix_inode_report()'s exemption for the all-ZFS Solaris host), and for [df] it
 # is yellow, but only because no column header was found -- so the operator is
 # told the report was incomprehensible rather than what actually happened.
@@ -406,7 +410,7 @@ fsf_header_has() {
 # fsf_header_side SRC FUNC HEADER SECTION -- every column name FUNC is called
 # with in SRC must be present in HEADER.
 fsf_header_side() {
-	_hs_src=$1; _hs_fn=$2; _hs_hdr=$3; _hs_sect=$4
+	_hs_src=$1; _hs_fn=$2; _hs_hdr=$3; _hs_sect=$4; _hs_n=$5
 
 	# "|| true": no match is what the guard below reports, and under
 	# "set -e -o pipefail" a grep that finds nothing kills the caller first.
@@ -418,11 +422,13 @@ fsf_header_side() {
 	# shellcheck disable=SC2086
 	set -- $_hs_names
 	[ "$_hs_glob" = yes ] && set +f
-	# Not three names means the extraction no longer describes the call: moved,
-	# reformatted, or a second call added. Which cannot be told from here, so
-	# the message reports the count, not a cause -- and it must break loudly,
-	# since a contract check that stops checking is worse than none.
-	[ $# -eq 3 ] || fail "cannot read the column names $_hs_fn() is called with in $_hs_src: found $# quoted strings on the lines that call it, expected 3 -- the call moved, was reformatted, or there is now more than one, and this check needs teaching about it"
+	# Not the expected number of names means the extraction no longer describes
+	# the call: moved, reformatted, or a second call added. Which cannot be told
+	# from here, so the message reports the count, not a cause -- and it must
+	# break loudly, since a contract check that stops checking is worse than
+	# none. The count is per function: unix_disk_report() takes free, capacity
+	# and mount; unix_inode_report() adds the used column.
+	[ $# -eq "$_hs_n" ] || fail "cannot read the column names $_hs_fn() is called with in $_hs_src: found $# quoted strings on the lines that call it, expected $_hs_n -- the call moved, was reformatted, or there is now more than one, and this check needs teaching about it"
 
 	for _hs_w in "$@"; do
 		fsf_header_has "$_hs_hdr" "$_hs_w" || fail \
@@ -442,8 +448,8 @@ fsf_header_contract() {
 	# means it was renamed or removed, and passing would check nothing.
 	[ -f "$_hc_src" ] || fail "$_hc_src is missing, so nothing says which column names the server will look for -- was the handler renamed?"
 
-	fsf_header_side "$_hc_src" unix_disk_report  "$1" df
-	fsf_header_side "$_hc_src" unix_inode_report "$2" inode
+	fsf_header_side "$_hc_src" unix_disk_report  "$1" df    3
+	fsf_header_side "$_hc_src" unix_inode_report "$2" inode 4
 }
 
 # fsf_contract -- the rules every client obeys, asserted on the emitted report.
@@ -563,4 +569,19 @@ fsf_contract() {
 	_out=$(fsf_report "XYMONCLIENT_FS_EXCLUDE_TYPES=$FSF_ALL_TYPES")
 	fsf_assert_loud "$_out" \
 		"contract: excluding every filesystem must be loud, never a silent empty section"
+	# ... and it must say what happened. df has nothing to report then, and
+	# says so by its exit status alone: 1 on some systems, 0 on others. Neither
+	# is a df that failed, and the report must not call it one.
+	_df=$(fsf_section "$_out" df)
+	assert_contains "every filesystem excluded by the XYMONCLIENT_FS_* settings" "$_df" \
+		"contract: a disk report emptied by the settings says so"
+	assert_not_contains "no output" "$_df" \
+		"contract: ... and is not reported as a df that produced no output"
+	if [ "${FSF_INODE_FILTERED:-yes}" = yes ]; then
+		assert_equal "" "$(fsf_section "$_out" inode)" \
+			"contract: ... while the inode report stays empty, as one with nothing to count does"
+	fi
+	_out=$(fsf_report DF_FAIL=1)
+	assert_not_contains "every filesystem excluded" "$_out" \
+		"contract: a df that failed is not reported as an exclusion"
 }

@@ -331,6 +331,19 @@ require_gnu_make() {
 	skip "GNU make not found (the tree's Makefiles are GNU make -- install gmake)"
 }
 
+# configure_make -- call before a test runs configure, configure.server or
+# configure.client. They stop first of all unless $MAKE, or make(1) when it
+# is unset, is GNU make: before any probe a test is about, so a host without
+# it would fail the test for the wrong reason (#1043), and on the BSDs, where
+# make(1) is BSD make, the test would never reach its probe though gmake is
+# there. This exports MAKE as the GNU make require_gnu_make finds, and skips
+# when there is none.
+configure_make() {
+	require_gnu_make
+	MAKE=$XYMON_MAKE
+	export MAKE
+}
+
 # require_c_buildenv ROOT -- skip unless a C compiler, GNU make, and a
 # configured tree (include/config.h) are present. The shared baseline for every
 # test that compiles a harness against the in-tree libraries, so a new shared
@@ -382,7 +395,11 @@ build_xymon_libs() {
 		return 0
 	fi
 	require_gnu_make
-	"$XYMON_MAKE" -C "$root/lib" "$@" >"$log" 2>&1 \
+	# PCREINCDIR is empty when "make -C lib" runs standalone, so an archive that
+	# pulls a PCRE object (loadalerts.o in libxymoncomm.a) cannot find <pcre2.h>
+	# where PCRE lives under a prefix (FreeBSD: /usr/local/include). Pass the
+	# configured tree's PCREINCDIR, as pcre_cflags() already does for a harness.
+	"$XYMON_MAKE" -C "$root/lib" PCREINCDIR="$(pcre_cflags "$root")" "$@" >"$log" 2>&1 \
 		|| { cat "$log" >&2; fail "cannot build $*"; }
 }
 
@@ -618,6 +635,23 @@ find_root() {
 	cd "$(dirname "${BASH_SOURCE[1]}")/../.." && pwd
 }
 
+# tree_find ROOT EXPRESSION... -- the paths under ROOT that the find
+# EXPRESSION selects ("-type f -name '*.c'"), relative to ROOT, one per line,
+# sorted.
+#
+# Not the source tree's metadata: .git, and .pc, where quilt keeps the original
+# of every file a patch changes. A Debian package build applies its patches
+# with quilt, and a test walking the tree there read each patched file twice,
+# the second time as it was before the patch: strncat-bounds counted the
+# backups as new files (#977). Every test that walks the tree goes through
+# here; tests/buildsystem/test-suite-lint.sh refuses a find over $ROOT.
+tree_find() {
+	local root=$1
+	shift
+	(cd "$root" && find . \( -path ./.git -o -path ./.pc \) -prune -o \( "$@" \) -print) \
+		| sed 's|^\./||' | LC_ALL=C sort
+}
+
 # copy_source_tree ROOT DEST -- copy the built tree at ROOT, all but .git, to
 # DEST, and print DEST.
 #
@@ -628,7 +662,7 @@ find_root() {
 # itself, environ.o keeps the test's paths, and every later test that links
 # the library reads them. In a copy, nothing outlives the test.
 #
-# A plain cp, not cp -p (tests/buildsystem/test-suite-portability.sh refuses
+# A plain cp, not cp -p (tests/buildsystem/test-suite-lint.sh refuses
 # it), so the copy's timestamps are those of the copying, in no useful order.
 # Every file is then given one time: no prerequisite is newer than its target,
 # and make rebuilds only what does not depend on time -- environ.o, when the

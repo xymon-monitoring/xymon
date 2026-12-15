@@ -174,8 +174,9 @@ Section: Environments, Tables, and Troff Macros (7)<br/>Updated: Version 4.3.31:
       you expect - not just that the service is running.
     <p class="Pp">Protocols that use SSL encryption such as https web sites are
         fully supported, and while checking such services the network tester
-        will automatically run a check of the validity of the SSL server
-        certificate, and warn about certificates that are about to expire.</p>
+        will automatically run a check of the SSL server certificate: its
+        expiry, its strength, and whether it covers the name tested. The
+        certificate chain is not verified.</p>
     <p class="Pp"></p>
     <p class="Pp"></p>
   </dd>
@@ -257,6 +258,12 @@ Section: Environments, Tables, and Troff Macros (7)<br/>Updated: Version 4.3.31:
     Xymon&quot; available from the Xymon web server (via the &quot;Help&quot;
     menu), or from the &quot;docs/install.html&quot; file in the Xymon source
     archive.</p>
+<p class="Pp">On a host running systemd, &quot;make install&quot; can also
+    generate and install a service unit for <i><a href="../man8/xymonlaunch.8.html">xymonlaunch</a>(8)</i> built from
+    this installation's own paths. It is installed only when INSTALLSYSTEMDDIR
+    names a directory; unset, nothing is installed and the install is unchanged.
+    See &quot;tools/README.systemd&quot; in the source archive for that and the
+    related settings.</p>
 <p class="Pp"></p>
 <p class="Pp"></p>
 </section>

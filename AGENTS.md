@@ -62,6 +62,26 @@ it on their behalf by default. State the mechanical fact where it applies — th
 ruleset requires an approving review, the checks are green, a thread is
 unresolved — and stop there.
 
+Before you review, analyse, or act on a pull request, read what its reviewers
+have already said — the reviews and their state, the comments, the unresolved
+threads — not only its diff. A person reviewing sees these in the interface and
+cannot miss them; reading a diff from the command line does not show them, so
+without this step you can form a verdict a reviewer has already answered, or
+repeat a fix one has already asked for. Their findings are the first thing to
+read, not a last check, and a review is not finished while one is unaddressed.
+
+## Rewriting a pull request others depend on
+
+When you rebase or force-push a pull request's head, every open pull request
+that carries its commits now carries a stale copy. Update them in a cascade
+before you finish: find the dependents by searching the open pull requests
+now — a `Depends-on: #N` line, or a base ref equal to that head branch — not
+from the `blocked`/`unblocks` labels, which are recomputed only daily and lag
+your change in both directions. Rebase each onto the new head, push with
+`--force-with-lease`, and repeat for any that have dependents of their own.
+The dependency rules are in `CONTRIBUTING.md`,
+[Dependencies between pull requests](CONTRIBUTING.md#dependencies-between-pull-requests).
+
 ## Where things are
 
 - `xymond/` the server daemons, `xymonnet/` the network probes, `client/` the
@@ -107,7 +127,7 @@ unresolved — and stop there.
 
 ## What the test suite will not accept
 
-`tests/buildsystem/test-suite-portability.sh` fails the run on the constructs
+`tests/buildsystem/test-suite-lint.sh` fails the run on the constructs
 below. It checks them statically, on whatever platform you are on, because they
 are the ones that cost a round trip to discover:
 
@@ -127,6 +147,9 @@ are the ones that cost a round trip to discover:
 - **Guarding on `uname`** without declaring why: the file needs a
   `# native-primitive: NAME` header, or the guard is read as a test quietly
   skipping a platform.
+- **A log waited on after a repeated background start** — in a function or a
+  loop, `>"$log" 2>&1 &` empties it in the child, so the wait can read the
+  previous start's line. Empty it in the parent first: `: >"$log"`.
 - **Linking an in-tree `.a` without `xymon_cflags` and `xymon_ldflags`** — the
   build's own flags, not ones the test invented.
 

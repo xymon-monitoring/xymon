@@ -51,6 +51,13 @@ int sendclearsvcs = 1;
 int localmode     = 0;
 int unknownclientosok = 0;
 int noreportcolor = COL_CLEAR;
+
+/*
+ * What a client writes in [df] when its XYMONCLIENT_FS_* settings exclude every
+ * mounted filesystem: "Disk report collection failed: every filesystem excluded
+ * by the XYMONCLIENT_FS_* settings". Matched on the part that says why.
+ */
+#define DISK_ALL_EXCLUDED "every filesystem excluded by the XYMONCLIENT_FS_"
 int separate_uptime_status = 0;
 
 int usebackfeedqueue = 0;
@@ -390,8 +397,8 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 		int hours = (uptimesecs % 86400) / 3600;
 		int mins = (uptimesecs % 3600) / 60;
 
-		if (days) sprintf(myupstr, "up: %d days", days);
-		else sprintf(myupstr, "up: %02d:%02d", hours, mins);
+		if (days) snprintf(myupstr, sizeof(myupstr), "up: %d days", days);
+		else snprintf(myupstr, sizeof(myupstr), "up: %02d:%02d", hours, mins);
 	}
 	else *myupstr = '\0';
 
@@ -403,7 +410,7 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 		p = strchr(p, ':') + 1; p += strspn(p, " ");
 		if ((sscanf(p, "%f, %f, %f", &load1, &load5, &load15) == 3) ||
 		    (sscanf(p, "%f %f %f", &load1, &load5, &load15) == 3)) {
-			sprintf(loadresult, "%.2f", load5);
+			snprintf(loadresult, sizeof(loadresult), "%.2f", load5);
 		}
 	}
 	else {
@@ -415,9 +422,8 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 			p = lstart + strspn(lstart, "0123456789.");
 			savech = *p; *p = '\0';
 			load5 = atof(loadresult);
-			strcpy(loadresult, lstart);
+			snprintf(loadresult, sizeof(loadresult), "%s%s", lstart, (savech == '%') ? "%" : "");
 			*p = savech;
-			if (savech == '%') strcat(loadresult, "%");
 		}
 	}
 
@@ -439,12 +445,12 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 
 		if ((uptimesecs != -1) && (recentlimit != -1) && (uptimesecs < recentlimit)) {
 			upstatuscolor = uptimecolor;
-			sprintf(msgline, "&%s Machine recently rebooted\n", colorname(uptimecolor));
+			snprintf(msgline, sizeof(msgline), "&%s Machine recently rebooted\n", colorname(uptimecolor));
 			addtobuffer(upmsg, msgline);
 		}
 		if ((uptimesecs != -1) && (ancientlimit != -1) && (uptimesecs > ancientlimit)) {
 			upstatuscolor = uptimecolor;
-			sprintf(msgline, "&%s Machine has been up more than %d days\n", 
+			snprintf(msgline, sizeof(msgline), "&%s Machine has been up more than %d days\n",
 				colorname(uptimecolor), (ancientlimit / 86400));
 			addtobuffer(upmsg, msgline);
 		}
@@ -453,12 +459,12 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 	else {
 		if ((uptimesecs != -1) && (recentlimit != -1) && (uptimesecs < recentlimit)) {
 			if (cpucolor != COL_RED) cpucolor = uptimecolor;
-			sprintf(msgline, "&%s Machine recently rebooted\n", colorname(uptimecolor));
+			snprintf(msgline, sizeof(msgline), "&%s Machine recently rebooted\n", colorname(uptimecolor));
 			addtobuffer(cpumsg, msgline);
 		}
 		if ((uptimesecs != -1) && (ancientlimit != -1) && (uptimesecs > ancientlimit)) {
 			if (cpucolor != COL_RED) cpucolor = uptimecolor;
-			sprintf(msgline, "&%s Machine has been up more than %d days\n", 
+			snprintf(msgline, sizeof(msgline), "&%s Machine has been up more than %d days\n",
 				colorname(uptimecolor), (ancientlimit / 86400));
 			addtobuffer(cpumsg, msgline);
 		}
@@ -490,19 +496,19 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 
 			if ((maxclockdiff > 0) && (abs(clockdiff.tv_sec) > maxclockdiff)) {
 				if (cpucolor != COL_RED) cpucolor = clockdiffcolor;
-				sprintf(msgline, "&%s System clock is %ld seconds off (max %ld)\n",
+				snprintf(msgline, sizeof(msgline), "&%s System clock is %ld seconds off (max %ld)\n",
 					colorname(clockdiffcolor), (long) clockdiff.tv_sec, (long) maxclockdiff);
 				addtobuffer(cpumsg, msgline);
 			}
 			else {
-				sprintf(msgline, "System clock is %ld seconds off\n", (long) clockdiff.tv_sec);
+				snprintf(msgline, sizeof(msgline), "System clock is %ld seconds off\n", (long) clockdiff.tv_sec);
 				addtobuffer(cpumsg, msgline);
 			}
 		}
 	}
 
 	init_status(cpucolor);
-	sprintf(msgline, "status %s.cpu %s %s %s, %d users, %d procs, load=%s\n",
+	snprintf(msgline, sizeof(msgline), "status %s.cpu %s %s %s, %d users, %d procs, load=%s\n",
 		commafy(hostname), colorname(cpucolor), 
 		(timestr ? timestr : "<no timestamp data>"), 
 		myupstr, 
@@ -524,12 +530,12 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 
 	if (separate_uptime_status) {
 		init_status(upstatuscolor);
-		sprintf(msgline, "status %s.uptime %s %s Uptime %s\n",
+		snprintf(msgline, sizeof(msgline), "status %s.uptime %s %s Uptime %s\n",
 			commafy(hostname), colorname(upstatuscolor), 
 			(timestr ? timestr : "<no timestamp data>"),
 			((upstatuscolor == COL_GREEN) ? "OK" : "Not OK"));
 		addtostatus(msgline);
-		sprintf(msgline, "\nSystem has been %s\n", myupstr);
+		snprintf(msgline, sizeof(msgline), "\nSystem has been %s\n", myupstr);
 		addtostatus(msgline);
 		if (fromline && !localmode) addtostatus(fromline);
 		finish_status();
@@ -539,6 +545,126 @@ void unix_cpu_report(char *hostname, char *clientclass, enum ostype_t os,
 	if (upmsg) freestrbuffer(upmsg);
 }
 
+
+/*
+ * A column name as a status shows it. A handler may give alternatives for
+ * one column, "Capacity|Use%"; what a reader is told to look for is
+ * "Capacity or Use%". Several are in use within one line, hence the buffers
+ * taken in turn. The log lines keep the name as the handler wrote it.
+ */
+static char *hdrnames(char *hdr)
+{
+	static char bufs[4][128];
+	static int next = 0;
+	char *buf = bufs[next], *out = buf, *end = buf + sizeof(bufs[0]) - 5;
+
+	next = (next + 1) % 4;
+	for (; *hdr && (out < end); hdr++) {
+		if (*hdr == '|') { memcpy(out, " or ", 4); out += 4; }
+		else *out++ = *hdr;
+	}
+	*out = '\0';
+
+	return buf;
+}
+
+/*
+ * Pad a df report into a table: each column as wide as its widest value, a
+ * blank between two columns. Nothing but blanks changes -- the words of the
+ * header, the order of the columns and every value stay what they were, and
+ * whatever reads the report a blank-separated column at a time reads the same.
+ *
+ * The first line is the header and says how many columns there are; its last
+ * column may be the two words "Mounted on". The last column of a row is the
+ * rest of its line, so a mount point with a blank in it is not cut, and is
+ * not padded. A column of figures goes to the right, as df puts it, a column
+ * of names to the left. A line with fewer columns than the header is not a
+ * row: it is written as it came and does not widen anything.
+ */
+#define DFTABLE_MAXCOLS 20
+static int dftable_split(char *line, int ncols, char **col, int *len)
+{
+	/* The columns of one line, in place. Returns 0 if it has fewer than ncols. */
+	char *p = line;
+	int i;
+
+	for (i = 0; (i < ncols); i++) {
+		p += strspn(p, " \t");
+		if (*p == '\0') return 0;
+		col[i] = p;
+		if (i == (ncols-1)) {
+			len[i] = strlen(p);
+			while ((len[i] > 0) && ((p[len[i]-1] == ' ') || (p[len[i]-1] == '\t'))) len[i]--;
+		}
+		else {
+			len[i] = strcspn(p, " \t");
+			p += len[i];
+		}
+	}
+
+	return 1;
+}
+
+static void align_df_report(strbuffer_t *report)
+{
+	char *text, *bol, *nl, *col[DFTABLE_MAXCOLS];
+	int len[DFTABLE_MAXCOLS], width[DFTABLE_MAXCOLS], figures[DFTABLE_MAXCOLS];
+	int ncols = 0, i, pass, isheader, pad;
+
+	if (STRBUFLEN(report) == 0) return;
+	text = strdup(STRBUF(report));
+
+	/* The header: count its columns */
+	nl = strchr(text, '\n'); if (nl) *nl = '\0';
+	bol = text + strspn(text, " \t");
+	while (*bol) {
+		char *word = bol;
+		int wordlen = strcspn(bol, " \t");
+
+		ncols++;
+		bol += wordlen; bol += strspn(bol, " \t");
+		if ((wordlen == 7) && (strncmp(word, "Mounted", 7) == 0) && (strcmp(bol, "on") == 0)) break;
+	}
+	if (nl) *nl = '\n';
+	if ((ncols < 2) || (ncols > DFTABLE_MAXCOLS)) { xfree(text); return; }
+
+	for (i = 0; (i < ncols); i++) { width[i] = 0; figures[i] = 1; }
+
+	/* Once over the lines for the widths, once more to write them */
+	for (pass = 0; (pass < 2); pass++) {
+		if (pass == 1) clearstrbuffer(report);
+
+		for (bol = text, isheader = 1; (bol && *bol); bol = (nl ? nl+1 : NULL), isheader = 0) {
+			nl = strchr(bol, '\n'); if (nl) *nl = '\0';
+
+			if (!dftable_split(bol, ncols, col, len)) {
+				if (pass == 1) { addtobuffer(report, bol); addtobuffer(report, "\n"); }
+			}
+			else if (pass == 0) {
+				for (i = 0; (i < ncols); i++) {
+					if (len[i] > width[i]) width[i] = len[i];
+					if (!isheader && !isdigit((unsigned char)*col[i]) && !((len[i] == 1) && (*col[i] == '-'))) figures[i] = 0;
+				}
+			}
+			else {
+				for (i = 0; (i < ncols); i++) {
+					int right = (figures[i] && (i > 0) && (i < (ncols-1)));
+
+					pad = ((i == (ncols-1)) ? 0 : (width[i] - len[i]));
+					if (i > 0) addtobuffer(report, " ");
+					if (right) while (pad-- > 0) addtobuffer(report, " ");
+					addtobufferraw(report, col[i], len[i]);
+					if (!right) while (pad-- > 0) addtobuffer(report, " ");
+				}
+				addtobuffer(report, "\n");
+			}
+
+			if (nl) *nl = '\n';
+		}
+	}
+
+	xfree(text);
+}
 
 void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		      void *hinfo, char *fromline, char *timestr, 
@@ -591,7 +717,7 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 			p = strdup(bol);
 			fsname = getcolumn(p, mntcol); 
 			if (fsname) {
-				char *msgp = msgline;
+				char numtxt[64];
 
 				add_disk_count(fsname);
 				get_disk_thresholds(hinfo, clientclass, fsname, 
@@ -600,7 +726,9 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 						    &ignored, &group);
 
 				strcpy(p, bol);
-				levelstr = getcolumn(p, freecol);
+				/* The same for a free column the header does not have:
+				 * levelabs stays unset, and is not compared below. */
+				levelstr = ((freecol != -1) ? getcolumn(p, freecol) : NULL);
 				if (levelstr) {
 					unmeasured = (strcmp(levelstr, "-") == 0);
 					levelabs = atol(levelstr);
@@ -615,6 +743,12 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 				if (ignored) {
 					/* Forget about this one */
 				}
+				else if (capacol == -1) {
+					/* No capacity column, so nothing to hold this row against:
+					 * getcolumn(p, -1) is the row's first column, the device
+					 * name, and atol() of that is 0% used. Said once, after
+					 * the last row. */
+				}
 				else if (unmeasured && (levelpct == 100)) {
 					/* The client's unavailable-mount marker: "-" sizes because
 					 * nothing measured them, 100% so the column still goes red
@@ -622,42 +756,61 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 					 * /proc) has no 100% and stays out. */
 					if (diskcolor < COL_RED) diskcolor = COL_RED;
 
-					sprintf(msgline, "&red %s is unreachable (not measured)\n", fsname);
-					addtobuffer(monmsg, msgline);
+					addtobuffer(monmsg, "&red ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " is unreachable (not measured)\n");
 					addalertgroup(group);
 				}
-				else if ( (abspanic && (levelabs <= paniclevel)) || 
+				else if ( (abspanic && (freecol != -1) && (levelabs <= paniclevel)) ||
 				     (!abspanic && (levelpct >= paniclevel)) ) {
 					if (diskcolor < COL_RED) diskcolor = COL_RED;
 
-					msgp += sprintf(msgp, "&red %s ", fsname);
+					addtobuffer(monmsg, "&red ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " ");
 
-					if (abspanic) msgp += sprintf(msgp, "(%lu units free)", levelabs);
-					else msgp += sprintf(msgp, "(%lu%% used)", levelpct);
+					if (abspanic) snprintf(numtxt, sizeof(numtxt), "(%lu units free)", levelabs);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%% used)", levelpct);
+					addtobuffer(monmsg, numtxt);
 
-					msgp += sprintf(msgp, " has reached the PANIC level ");
+					addtobuffer(monmsg, " has reached the PANIC level ");
 
-					if (abspanic) msgp += sprintf(msgp, "(%lu units)\n", paniclevel);
-					else msgp += sprintf(msgp, "(%lu%%)\n", paniclevel);
-
-					addtobuffer(monmsg, msgline);
+					if (abspanic) snprintf(numtxt, sizeof(numtxt), "(%lu units)\n", paniclevel);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%%)\n", paniclevel);
+					addtobuffer(monmsg, numtxt);
 					addalertgroup(group);
 				}
-				else if ( (abswarn && (levelabs <= warnlevel)) || 
+				else if ( (abswarn && (freecol != -1) && (levelabs <= warnlevel)) ||
 				          (!abswarn && (levelpct >= warnlevel)) ) {
 					if (diskcolor < COL_YELLOW) diskcolor = COL_YELLOW;
 
-					msgp += sprintf(msgp, "&yellow %s ", fsname);
+					addtobuffer(monmsg, "&yellow ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " ");
 
-					if (abswarn) msgp += sprintf(msgp, "(%lu units free)", levelabs);
-					else msgp += sprintf(msgp, "(%lu%% used)", levelpct);
+					if (abswarn) snprintf(numtxt, sizeof(numtxt), "(%lu units free)", levelabs);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%% used)", levelpct);
+					addtobuffer(monmsg, numtxt);
 
-					msgp += sprintf(msgp, " has reached the WARNING level ");
+					addtobuffer(monmsg, " has reached the WARNING level ");
 
-					if (abswarn) msgp += sprintf(msgp, "(%lu units)\n", warnlevel);
-					else msgp += sprintf(msgp, "(%lu%%)\n", warnlevel);
+					if (abswarn) snprintf(numtxt, sizeof(numtxt), "(%lu units)\n", warnlevel);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%%)\n", warnlevel);
+					addtobuffer(monmsg, numtxt);
+					addalertgroup(group);
+				}
 
-					addtobuffer(monmsg, msgline);
+				if (!ignored && (capacol != -1) && (freecol == -1) && (abswarn || abspanic)) {
+					/* A rule in units, and no column to read them from: say
+					 * so. Reading the first column instead gave 0 units free,
+					 * and a red filesystem that was not full. */
+					if (diskcolor < COL_YELLOW) diskcolor = COL_YELLOW;
+
+					addtobuffer(monmsg, "&yellow ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " is checked in units free, and the report has no '");
+					addtobuffer(monmsg, hdrnames(freehdr));
+					addtobuffer(monmsg, "' column\n");
 					addalertgroup(group);
 				}
 			}
@@ -672,15 +825,37 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		if (nl) { *nl = '\n'; bol = nl+1; } else bol = NULL;
 	}
 
-	if ((capacol == -1) && (mntcol == -1)) {
+	if ((capacol == -1) && (mntcol == -1) && strstr(dfstr, DISK_ALL_EXCLUDED)) {
+		/*
+		 * No header, and the client says why: its XYMONCLIENT_FS_* settings
+		 * leave every filesystem out. That is nothing to check, not a report
+		 * that could not be read. A DISK rule that requires a filesystem to
+		 * exist is still checked below, and still alerts.
+		 */
+		diskcolor = noreportcolor;
+		snprintf(msgline, sizeof(msgline), "&%s No filesystems to check: every one is excluded by the client's XYMONCLIENT_FS_* settings\n",
+			colorname(noreportcolor));
+		addtobuffer(monmsg, msgline);
+	}
+	else if ((capacol == -1) && (mntcol == -1)) {
 		/* If this happens, we havent found our headers so no filesystems have been processed */
 		diskcolor = COL_YELLOW;
-		sprintf(msgline, "&red Expected strings (%s and %s) not found in df output\n", 
-			capahdr, mnthdr);
+		snprintf(msgline, sizeof(msgline), "&red Expected strings (%s and %s) not found in df output\n",
+			hdrnames(capahdr), hdrnames(mnthdr));
 		addtobuffer(monmsg, msgline);
 
 		errprintf("Host %s (%s) sent incomprehensible disk report - missing columnheaders '%s' and '%s'\n",
 			  hostname, osname(os), capahdr, mnthdr);
+	}
+	else if (capacol == -1) {
+		/* The mount column was found, the capacity column was not: no
+		   filesystem has been checked either */
+		diskcolor = COL_YELLOW;
+		snprintf(msgline, sizeof(msgline), "&red Expected string (%s) not found in df output\n", hdrnames(capahdr));
+		addtobuffer(monmsg, msgline);
+
+		errprintf("Host %s (%s) sent incomprehensible disk report - missing columnheader '%s'\n",
+			  hostname, osname(os), capahdr);
 	}
 
 	/* Check for filesystems that must (not) exist */
@@ -690,17 +865,17 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		*limtxt = '\0';
 
 		if (dmax == -1) {
-			if (dmin > 0) sprintf(limtxt, "%d or more", dmin);
-			else if (dmin == 0) sprintf(limtxt, "none");
+			if (dmin > 0) snprintf(limtxt, sizeof(limtxt), "%d or more", dmin);
+			else if (dmin == 0) snprintf(limtxt, sizeof(limtxt), "none");
 		}
 		else {
-			if (dmin > 0) sprintf(limtxt, "between %d and %d", dmin, dmax);
-			else if (dmin == 0) sprintf(limtxt, "at most %d", dmax);
+			if (dmin > 0) snprintf(limtxt, sizeof(limtxt), "between %d and %d", dmin, dmax);
+			else if (dmin == 0) snprintf(limtxt, sizeof(limtxt), "at most %d", dmax);
 		}
 
 		if (dcolor != COL_GREEN) {
 			if (dcolor > diskcolor) diskcolor = dcolor;
-			sprintf(msgline, "&%s Filesystem %s (found %d, req. %s)\n", 
+			snprintf(msgline, sizeof(msgline), "&%s Filesystem %s (found %d, req. %s)\n",
 				colorname(dcolor), dname, dcount, limtxt);
 			addtobuffer(monmsg, msgline);
 			addalertgroup(group);
@@ -710,10 +885,10 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 	/* Now we know the result, so generate a status message */
 	init_status(diskcolor);
 	group = getalertgroups();
-	if (group) sprintf(msgline, "status/group:%s ", group); else strcpy(msgline, "status ");
+	if (group) snprintf(msgline, sizeof(msgline), "status/group:%s ", group); else strcpy(msgline, "status ");
 	addtostatus(msgline);
 
-	sprintf(msgline, "%s.disk %s %s - Filesystems %s\n",
+	snprintf(msgline, sizeof(msgline), "%s.disk %s %s - Filesystems %s\n",
 		commafy(hostname), colorname(diskcolor), 
 		(timestr ? timestr : "<No timestamp data>"), 
 		(((diskcolor == COL_RED) || (diskcolor == COL_YELLOW)) ? "NOT ok" : "ok"));
@@ -725,7 +900,13 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 		addtostatus("\n");
 	}
 
-	/* And the full df output */
+	/*
+	 * And the full df output, as a table. Each client pads its report its own
+	 * way -- df with widths of its own, a client that rewrites a name without
+	 * the blanks that went with it -- and none of them is what the page needs.
+	 * Only where the header was read: anything else is not a report to align.
+	 */
+	if ((capacol != -1) && (mntcol != -1)) align_df_report(dfstr_filtered);
 	addtostrstatus(dfstr_filtered);
 
 	if (fromline && !localmode) addtostatus(fromline);
@@ -736,12 +917,13 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 }
 
 void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
-		      void *hinfo, char *fromline, char *timestr, 
-		      char *freehdr, char *capahdr, char *mnthdr, char *dfstr)
+		      void *hinfo, char *fromline, char *timestr,
+		      char *freehdr, char *usedhdr, char *capahdr, char *mnthdr, char *dfstr)
 {
 	int inodecolor = COL_GREEN;
 
 	int freecol = -1;
+	int usedcol = -1;
 	int capacol = -1;
 	int mntcol  = -1;
 	char *p, *bol, *nl;
@@ -772,11 +954,18 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 			p = strdup(bol);
 			freecol = selectcolumn(p, freehdr);
 			strcpy(p, bol);
+			usedcol = selectcolumn(p, usedhdr);
+			strcpy(p, bol);
 			capacol = selectcolumn(p, capahdr);
 			strcpy(p, bol);
 			mntcol = selectcolumn(p, mnthdr);
 			xfree(p);
 			dbgprintf("Inode check: header '%s', columns %d and %d\n", bol, freecol, capacol, mntcol);
+			/* Normalise to the canonical inode layout the shared disk RRD
+			 * reads by position (used=col 2, pct=col 4, mount=col 5): a
+			 * client may send df -i in any column order, read here by name
+			 * and re-emitted in order for each row below. */
+			addtobuffer(dfstr_filtered, "Filesystem itotal iused ifree %iused Mounted on\n");
 		}
 		else {
 			char *fsname = NULL, *levelstr = NULL;
@@ -786,7 +975,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 			p = strdup(bol);
 			fsname = getcolumn(p, mntcol); 
 			if (fsname) {
-				char *msgp = msgline;
+				char numtxt[64];
 
 				add_inode_count(fsname);
 				get_inode_thresholds(hinfo, clientclass, fsname, 
@@ -795,7 +984,9 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 						    &ignored, &group);
 
 				strcpy(p, bol);
-				levelstr = getcolumn(p, freecol);
+				/* The same for a free column the header does not have:
+				 * levelabs stays unset, and is not compared below. */
+				levelstr = ((freecol != -1) ? getcolumn(p, freecol) : NULL);
 				if (levelstr) {
 					unmeasured = (strcmp(levelstr, "-") == 0);
 					levelabs = atol(levelstr);
@@ -810,79 +1001,147 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 				if (ignored) {
 					/* Forget about this one */
 				}
+				else if (capacol == -1) {
+					/* No capacity column, so nothing to hold this row against:
+					 * getcolumn(p, -1) is the row's first column, the device
+					 * name, and atol() of that is 0% used. Said once, after
+					 * the last row. */
+				}
 				else if (unmeasured && (levelpct == 100)) {
 					/* The unavailable-mount marker, passed through by the
 					 * clients' inode reformatters -- same shape as in the
 					 * disk report. */
 					if (inodecolor < COL_RED) inodecolor = COL_RED;
 
-					sprintf(msgline, "&red <!-- ID=%s --> %s is unreachable (not measured)\n", fsname, fsname);
-					addtobuffer(monmsg, msgline);
+					addtobuffer(monmsg, "&red <!-- ID=");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " --> ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " is unreachable (not measured)\n");
 					addalertgroup(group);
 				}
-				else if ( (abspanic && (levelabs <= paniclevel)) || 
+				else if ( (abspanic && (freecol != -1) && (levelabs <= paniclevel)) ||
 				     (!abspanic && (levelpct >= paniclevel)) ) {
 					if (inodecolor < COL_RED) inodecolor = COL_RED;
 
-					msgp += sprintf(msgp, "&red <!-- ID=%s --> %s ", fsname, fsname);
+					addtobuffer(monmsg, "&red <!-- ID=");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " --> ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " ");
 
-					if (abspanic) msgp += sprintf(msgp, "(%lu units free)", levelabs);
-					else msgp += sprintf(msgp, "(%lu%% used)", levelpct);
+					if (abspanic) snprintf(numtxt, sizeof(numtxt), "(%lu units free)", levelabs);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%% used)", levelpct);
+					addtobuffer(monmsg, numtxt);
 
-					msgp += sprintf(msgp, " has reached the PANIC level ");
+					addtobuffer(monmsg, " has reached the PANIC level ");
 
-					if (abspanic) msgp += sprintf(msgp, "(%lu units)\n", paniclevel);
-					else msgp += sprintf(msgp, "(%lu%%)\n", paniclevel);
-
-					addtobuffer(monmsg, msgline);
+					if (abspanic) snprintf(numtxt, sizeof(numtxt), "(%lu units)\n", paniclevel);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%%)\n", paniclevel);
+					addtobuffer(monmsg, numtxt);
 					addalertgroup(group);
 				}
-				else if ( (abswarn && (levelabs <= warnlevel)) || 
+				else if ( (abswarn && (freecol != -1) && (levelabs <= warnlevel)) ||
 				          (!abswarn && (levelpct >= warnlevel)) ) {
 					if (inodecolor < COL_YELLOW) inodecolor = COL_YELLOW;
 
-					msgp += sprintf(msgp, "&yellow <!-- ID=%s --> %s ", fsname, fsname);
+					addtobuffer(monmsg, "&yellow <!-- ID=");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " --> ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " ");
 
-					if (abswarn) msgp += sprintf(msgp, "(%lu units free)", levelabs);
-					else msgp += sprintf(msgp, "(%lu%% used)", levelpct);
+					if (abswarn) snprintf(numtxt, sizeof(numtxt), "(%lu units free)", levelabs);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%% used)", levelpct);
+					addtobuffer(monmsg, numtxt);
 
-					msgp += sprintf(msgp, " has reached the WARNING level ");
+					addtobuffer(monmsg, " has reached the WARNING level ");
 
-					if (abswarn) msgp += sprintf(msgp, "(%lu units)\n", warnlevel);
-					else msgp += sprintf(msgp, "(%lu%%)\n", warnlevel);
-
-					addtobuffer(monmsg, msgline);
+					if (abswarn) snprintf(numtxt, sizeof(numtxt), "(%lu units)\n", warnlevel);
+					else snprintf(numtxt, sizeof(numtxt), "(%lu%%)\n", warnlevel);
+					addtobuffer(monmsg, numtxt);
 					addalertgroup(group);
+				}
+
+				if (!ignored && (capacol != -1) && (freecol == -1) && (abswarn || abspanic)) {
+					/* A rule in units, and no column to read them from: say
+					 * so. Reading the first column instead gave 0 units free,
+					 * and a red filesystem that was not full. */
+					if (inodecolor < COL_YELLOW) inodecolor = COL_YELLOW;
+
+					addtobuffer(monmsg, "&yellow <!-- ID=");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " --> ");
+					addtobuffer(monmsg, fsname);
+					addtobuffer(monmsg, " is checked in units free, and the report has no '");
+					addtobuffer(monmsg, hdrnames(freehdr));
+					addtobuffer(monmsg, "' column\n");
+					addalertgroup(group);
+				}
+
+				if (!ignored) {
+					/* Re-emit in the canonical column order the shared disk
+					 * RRD reads by position (used=col 2, pct=col 4, mount=col
+					 * 5), so a client may send df -i in any order. getcolumn()
+					 * is destructive: copy each field before the next read.
+					 * itotal = iused + ifree, or "-" where there is no limit. */
+					char *q = strdup(bol), *cv;
+					char *cdev, *ciu, *cif, *cpc, *cmp, citot[32], crow[1200];
+					cv = getcolumn(q, 0);                                cdev = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (usedcol != -1) ? getcolumn(q, usedcol) : NULL; ciu  = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (freecol != -1) ? getcolumn(q, freecol) : NULL; cif  = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (capacol != -1) ? getcolumn(q, capacol) : NULL; cpc  = strdup(cv ? cv : "-"); strcpy(q, bol);
+					cv = (mntcol  != -1) ? getcolumn(q, mntcol)  : NULL; cmp  = strdup(cv ? cv : "-");
+					xfree(q);
+					if ((strcmp(ciu, "-") == 0) || (strcmp(cif, "-") == 0)) strcpy(citot, "-");
+					else snprintf(citot, sizeof(citot), "%ld", atol(ciu) + atol(cif));
+					snprintf(crow, sizeof(crow), "%s %s %s %s %s %s\n", cdev, citot, ciu, cif, cpc, cmp);
+					addtobuffer(dfstr_filtered, crow);
+					xfree(cdev); xfree(ciu); xfree(cif); xfree(cpc); xfree(cmp);
 				}
 			}
 
 			xfree(p);
 		}
-
-		if (!ignored) {
-			addtobuffer(dfstr_filtered, bol);
-			addtobuffer(dfstr_filtered, "\n");
-		}
 		if (nl) { *nl = '\n'; bol = nl+1; } else bol = NULL;
 	}
 
+	/* The rows were written a blank apart; the status shows them as a table */
+	align_df_report(dfstr_filtered);
+
 	if ((capacol == -1) && (mntcol == -1)) {
 		if (strlen(dfstr) == 0) {
-			/* Empty inode report, happens on Solaris when all filesystems are ZFS */
-			inodecolor = COL_GREEN;
-			sprintf(msgline, "&green No filesystems reporting inode data\n");
+			/*
+			 * Empty inode report: no filesystem of the host counts inodes
+			 * (all ZFS, all APFS), or the client's XYMONCLIENT_FS_* settings
+			 * leave every one out. That is nothing to check, as for the disk
+			 * report above, not a check that passed. An INODE rule that
+			 * requires a filesystem to exist is still checked below.
+			 */
+			inodecolor = noreportcolor;
+			snprintf(msgline, sizeof(msgline), "&%s No filesystems reporting inode data\n", colorname(noreportcolor));
 			addtobuffer(monmsg, msgline);
 		}
 		else {
 			/* If this happens, we havent found our headers so no filesystems have been processed */
 			inodecolor = COL_YELLOW;
-			sprintf(msgline, "&red Expected strings (%s and %s) not found in df output\n", 
-				capahdr, mnthdr);
+			snprintf(msgline, sizeof(msgline), "&red Expected strings (%s and %s) not found in df output\n",
+				hdrnames(capahdr), hdrnames(mnthdr));
 			addtobuffer(monmsg, msgline);
 	
 			errprintf("Host %s (%s) sent incomprehensible inode report - missing columnheaders '%s' and '%s'\n%s\n",
 				  hostname, osname(os), capahdr, mnthdr, dfstr);
 		}
+	}
+	else if (capacol == -1) {
+		/* The mount column was found, the capacity column was not: no
+		   filesystem has been checked either */
+		inodecolor = COL_YELLOW;
+		snprintf(msgline, sizeof(msgline), "&red Expected string (%s) not found in df output\n", hdrnames(capahdr));
+		addtobuffer(monmsg, msgline);
+
+		errprintf("Host %s (%s) sent incomprehensible inode report - missing columnheader '%s'\n%s\n",
+			  hostname, osname(os), capahdr, dfstr);
 	}
 
 	/* Check for filesystems that must (not) exist */
@@ -892,17 +1151,17 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 		*limtxt = '\0';
 
 		if (imax == -1) {
-			if (imin > 0) sprintf(limtxt, "%d or more", imin);
-			else if (imin == 0) sprintf(limtxt, "none");
+			if (imin > 0) snprintf(limtxt, sizeof(limtxt), "%d or more", imin);
+			else if (imin == 0) snprintf(limtxt, sizeof(limtxt), "none");
 		}
 		else {
-			if (imin > 0) sprintf(limtxt, "between %d and %d", imin, imax);
-			else if (imin == 0) sprintf(limtxt, "at most %d", imax);
+			if (imin > 0) snprintf(limtxt, sizeof(limtxt), "between %d and %d", imin, imax);
+			else if (imin == 0) snprintf(limtxt, sizeof(limtxt), "at most %d", imax);
 		}
 
 		if (icolor != COL_GREEN) {
 			if (icolor > inodecolor) inodecolor = icolor;
-			sprintf(msgline, "&%s <!-- ID=%s -->Filesystem %s (found %d, req. %s)\n",
+			snprintf(msgline, sizeof(msgline), "&%s <!-- ID=%s -->Filesystem %s (found %d, req. %s)\n",
 				colorname(icolor), iname, iname, icount, limtxt);
 			addtobuffer(monmsg, msgline);
 			addalertgroup(group);
@@ -912,10 +1171,10 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 	/* Now we know the result, so generate a status message */
 	init_status(inodecolor);
 	group = getalertgroups();
-	if (group) sprintf(msgline, "status/group:%s ", group); else strcpy(msgline, "status ");
+	if (group) snprintf(msgline, sizeof(msgline), "status/group:%s ", group); else strcpy(msgline, "status ");
 	addtostatus(msgline);
 
-	sprintf(msgline, "%s.inode %s %s - Filesystems %s\n",
+	snprintf(msgline, sizeof(msgline), "%s.inode %s %s - Filesystems %s\n",
 		commafy(hostname), colorname(inodecolor), 
 		(timestr ? timestr : "<No timestamp data>"), 
 		(((inodecolor == COL_RED) || (inodecolor == COL_YELLOW)) ? "NOT ok" : "ok"));
@@ -995,21 +1254,21 @@ void unix_memory_report(char *hostname, char *clientclass, enum ostype_t os,
 	}
 
 	init_status(memorycolor);
-	sprintf(msgline, "status %s.memory %s %s - Memory %s\n",
+	snprintf(msgline, sizeof(msgline), "status %s.memory %s %s - Memory %s\n",
 		commafy(hostname), colorname(memorycolor), 
 		(timestr ? timestr : "<No timestamp data>"),
 		memorysummary);
 	addtostatus(msgline);
 
-	sprintf(msgline, "   %-16s%12s%12s%12s\n", "Memory", "Used", "Total", "Percentage");
+	snprintf(msgline, sizeof(msgline), "   %-16s%12s%12s%12s\n", "Memory", "Used", "Total", "Percentage");
 	addtostatus(msgline);
 
-	sprintf(msgline, "&%s %-16s%11ldM%11ldM%11ld%%\n", 
+	snprintf(msgline, sizeof(msgline), "&%s %-16s%11ldM%11ldM%11ld%%\n",
 		colorname(physcolor), "Real/Physical", memphysused, memphystotal, memphyspct);
 	addtostatus(msgline);
 
 	if (memactused != -1) {
-		sprintf(msgline, "&%s %-16s%11ldM%11ldM%11ld%%\n", 
+		snprintf(msgline, sizeof(msgline), "&%s %-16s%11ldM%11ldM%11ld%%\n",
 			colorname(actcolor), "Actual/Virtual", memactused, memacttotal, memactpct);
 			
 		addtostatus(msgline);
@@ -1017,10 +1276,10 @@ void unix_memory_report(char *hostname, char *clientclass, enum ostype_t os,
 
 	if (memswapused != -1) {
 		if (memswappct <= 100)
-			sprintf(msgline, "&%s %-16s%11ldM%11ldM%11ld%%\n", 
+			snprintf(msgline, sizeof(msgline), "&%s %-16s%11ldM%11ldM%11ld%%\n",
 				colorname(swapcolor), "Swap/Page", memswapused, memswaptotal, memswappct);
 		else
-			sprintf(msgline, "&%s %-16s%11ldM%11ldM%11ld%% - invalid data\n", 
+			snprintf(msgline, sizeof(msgline), "&%s %-16s%11ldM%11ldM%11ld%% - invalid data\n",
 				colorname(COL_YELLOW), "Swap/Page", memswapused, memswaptotal, 0L);
 
 		addtostatus(msgline);
@@ -1052,7 +1311,7 @@ void unix_procs_report(char *hostname, char *clientclass, enum ostype_t os,
 	clearalertgroups();
 	monmsg = newstrbuffer(0);
 
-	sprintf(msgline, "data %s.proccounts\n", commafy(hostname));
+	snprintf(msgline, sizeof(msgline), "data %s.proccounts\n", commafy(hostname));
 	addtobuffer(countdata, msgline);
 
 	/* 
@@ -1093,7 +1352,7 @@ void unix_procs_report(char *hostname, char *clientclass, enum ostype_t os,
 
 	if (pchecks == 0) {
 		/* Nothing to check */
-		sprintf(msgline, "&%s No process checks defined\n", colorname(noreportcolor));
+		snprintf(msgline, sizeof(msgline), "&%s No process checks defined\n", colorname(noreportcolor));
 		addtobuffer(monmsg, msgline);
 		pscolor = noreportcolor;
 	}
@@ -1127,21 +1386,21 @@ void unix_procs_report(char *hostname, char *clientclass, enum ostype_t os,
 			char limtxt[1024];
 
 			if (pmax == -1) {
-				if (pmin > 0) sprintf(limtxt, "%d or more", pmin);
-				else if (pmin == 0) sprintf(limtxt, "none");
+				if (pmin > 0) snprintf(limtxt, sizeof(limtxt), "%d or more", pmin);
+				else if (pmin == 0) snprintf(limtxt, sizeof(limtxt), "none");
 			}
 			else {
-				if (pmin > 0) sprintf(limtxt, "between %d and %d", pmin, pmax);
-				else if (pmin == 0) sprintf(limtxt, "at most %d", pmax);
+				if (pmin > 0) snprintf(limtxt, sizeof(limtxt), "between %d and %d", pmin, pmax);
+				else if (pmin == 0) snprintf(limtxt, sizeof(limtxt), "at most %d", pmax);
 			}
 
 			if (pcolor == COL_GREEN) {
-				sprintf(msgline, "&green %s (found %d, req. %s)\n", pname, pcount, limtxt);
+				snprintf(msgline, sizeof(msgline), "&green %s (found %d, req. %s)\n", pname, pcount, limtxt);
 				addtobuffer(monmsg, msgline);
 			}
 			else {
 				if (pcolor > pscolor) pscolor = pcolor;
-				sprintf(msgline, "&%s %s (found %d, req. %s)\n", 
+				snprintf(msgline, sizeof(msgline), "&%s %s (found %d, req. %s)\n",
 					colorname(pcolor), pname, pcount, limtxt);
 				addtobuffer(monmsg, msgline);
 				addalertgroup(group);
@@ -1150,7 +1409,7 @@ void unix_procs_report(char *hostname, char *clientclass, enum ostype_t os,
 			if (ptrack) {
 				/* Save the count data for later DATA message to track process counts */
 				if (!pid) pid = "default";
-				sprintf(msgline, "%s:%u\n", pid, pcount);
+				snprintf(msgline, sizeof(msgline), "%s:%u\n", pid, pcount);
 				addtobuffer(countdata, msgline);
 				anycountdata = 1;
 			}
@@ -1158,7 +1417,8 @@ void unix_procs_report(char *hostname, char *clientclass, enum ostype_t os,
 	}
 	else {
 		pscolor = COL_YELLOW;
-		sprintf(msgline, "&yellow Expected string %s not found in ps output header\n", cmdhdr);
+		if (altcmdhdr) snprintf(msgline, sizeof(msgline), "&yellow Expected string %s or %s not found in ps output header\n", cmdhdr, altcmdhdr);
+		else snprintf(msgline, sizeof(msgline), "&yellow Expected string %s not found in ps output header\n", cmdhdr);
 		addtobuffer(monmsg, msgline);
 	}
 
@@ -1166,10 +1426,10 @@ void unix_procs_report(char *hostname, char *clientclass, enum ostype_t os,
 	init_status(pscolor);
 
 	group = getalertgroups();
-	if (group) sprintf(msgline, "status/group:%s ", group); else strcpy(msgline, "status ");
+	if (group) snprintf(msgline, sizeof(msgline), "status/group:%s ", group); else strcpy(msgline, "status ");
 	addtostatus(msgline);
 
-	sprintf(msgline, "%s.procs %s %s - Processes %s\n",
+	snprintf(msgline, sizeof(msgline), "%s.procs %s %s - Processes %s\n",
 		commafy(hostname), colorname(pscolor), 
 		(timestr ? timestr : "<No timestamp data>"), 
 		(((pscolor == COL_RED) || (pscolor == COL_YELLOW)) ? "NOT ok" : "ok"));
@@ -1211,7 +1471,7 @@ static void old_msgs_report(char *hostname, void *hinfo, char *fromline, char *t
 		return;
 
 	init_status(msgscolor);
-	sprintf(msgline, "status %s.msgs %s System logs at %s : %s\n",
+	snprintf(msgline, sizeof(msgline), "status %s.msgs %s System logs at %s : %s\n",
 		commafy(hostname), colorname(msgscolor), 
 		(timestr ? timestr : "<No timestamp data>"), 
 		summary);
@@ -1265,11 +1525,11 @@ void msgs_report(char *hostname, char *clientclass, enum ostype_t os,
 		switch (logcolor) {
 		  case COL_GREEN:
 			if (!localmode) {
-				sprintf(msgline, "\nNo entries in <a href=\"%s\">%s</a>\n", 
+				snprintf(msgline, sizeof(msgline), "\nNo entries in <a href=\"%s\">%s</a>\n",
 					hostsvcclienturl(hostname, swalk->sname), swalk->sname+5);
 			}
 			else {
-				sprintf(msgline, "\nNo entries in %s\n", 
+				snprintf(msgline, sizeof(msgline), "\nNo entries in %s\n",
 					swalk->sname+5);
 			}
 			addtobuffer(greendata, msgline);
@@ -1277,11 +1537,11 @@ void msgs_report(char *hostname, char *clientclass, enum ostype_t os,
 
 		  case COL_YELLOW: 
 			if (!localmode) {
-				sprintf(msgline, "\n&yellow Warnings in <a href=\"%s\">%s</a>\n", 
+				snprintf(msgline, sizeof(msgline), "\n&yellow Warnings in <a href=\"%s\">%s</a>\n",
 					hostsvcclienturl(hostname, swalk->sname), swalk->sname+5);
 			}
 			else {
-				sprintf(msgline, "\n&yellow Warnings in %s\n", 
+				snprintf(msgline, sizeof(msgline), "\n&yellow Warnings in %s\n",
 					swalk->sname+5);
 			}
 			addtobuffer(yellowdata, msgline);
@@ -1290,11 +1550,11 @@ void msgs_report(char *hostname, char *clientclass, enum ostype_t os,
 
 		  case COL_RED:
 			if (!localmode) {
-				sprintf(msgline, "\n&red Critical entries in <a href=\"%s\">%s</a>\n", 
+				snprintf(msgline, sizeof(msgline), "\n&red Critical entries in <a href=\"%s\">%s</a>\n",
 					hostsvcclienturl(hostname, swalk->sname), swalk->sname+5);
 			}
 			else {
-				sprintf(msgline, "\n&red Critical entries in %s\n", 
+				snprintf(msgline, sizeof(msgline), "\n&red Critical entries in %s\n",
 					swalk->sname+5);
 			}
 			addtobuffer(reddata, msgline);
@@ -1310,10 +1570,10 @@ void msgs_report(char *hostname, char *clientclass, enum ostype_t os,
 	init_status(msgscolor);
 
 	group = getalertgroups();
-	if (group) sprintf(msgline, "status/group:%s ", group); else strcpy(msgline, "status ");
+	if (group) snprintf(msgline, sizeof(msgline), "status/group:%s ", group); else strcpy(msgline, "status ");
 	addtostatus(msgline);
 
-	sprintf(msgline, "%s.msgs %s %s - System logs %s\n",
+	snprintf(msgline, sizeof(msgline), "%s.msgs %s %s - System logs %s\n",
 		commafy(hostname), colorname(msgscolor), 
 		(timestr ? timestr : "<No timestamp data>"),
 		(((msgscolor == COL_RED) || (msgscolor == COL_YELLOW)) ? "NOT ok" : "ok"));
@@ -1345,11 +1605,11 @@ void msgs_report(char *hostname, char *clientclass, enum ostype_t os,
 	for (swalk = defsecthead; (swalk && strncmp(swalk->sname, "msgs:", 5)); swalk = swalk->next) ;
 	while (swalk) {
 		if (!localmode) {
-			sprintf(msgline, "\nFull log <a href=\"%s\">%s</a>\n", 
+			snprintf(msgline, sizeof(msgline), "\nFull log <a href=\"%s\">%s</a>\n",
 				hostsvcclienturl(hostname, swalk->sname), swalk->sname+5);
 		}
 		else {
-			sprintf(msgline, "\nFull log %s\n", 
+			snprintf(msgline, sizeof(msgline), "\nFull log %s\n",
 				swalk->sname+5);
 		}
 		addtostatus(msgline);
@@ -1386,7 +1646,7 @@ void file_report(char *hostname, char *clientclass, enum ostype_t os,
 	filesummary = newstrbuffer(0);
 	clearalertgroups();
 
-	sprintf(msgline, "data %s.filesizes\n", commafy(hostname));
+	snprintf(msgline, sizeof(msgline), "data %s.filesizes\n", commafy(hostname));
 	addtobuffer(sizedata, msgline);
 
 	for (swalk = defsecthead; (swalk); swalk = swalk->next) {
@@ -1397,16 +1657,16 @@ void file_report(char *hostname, char *clientclass, enum ostype_t os,
 		if (strncmp(swalk->sname, "file:", 5) == 0) {
 			off_t sz;
 			sfn = swalk->sname+5;
-			sprintf(sectionname, "file:%s", sfn);
+			snprintf(sectionname, sizeof(sectionname), "file:%s", sfn);
 			onecolor = check_file(hinfo, clientclass, sfn, swalk->sdata, sectionname, filesummary, &sz, &id, &trackit, &anyrules);
 
 			if (trackit) {
 				/* Save the size data for later DATA message to track file sizes */
 				if (id == NULL) id = sfn;
 #ifdef _LARGEFILE_SOURCE
-				sprintf(msgline, "%s:%lld\n", nocolon(id), (long long int)sz);
+				snprintf(msgline, sizeof(msgline), "%s:%lld\n", nocolon(id), (long long int)sz);
 #else
-				sprintf(msgline, "%s:%ld\n", nocolon(id), (long int)sz);
+				snprintf(msgline, sizeof(msgline), "%s:%ld\n", nocolon(id), (long int)sz);
 #endif
 				addtobuffer(sizedata, msgline);
 				anyszdata = 1;
@@ -1415,15 +1675,15 @@ void file_report(char *hostname, char *clientclass, enum ostype_t os,
 		else if (strncmp(swalk->sname, "logfile:", 8) == 0) {
 			off_t sz;
 			sfn = swalk->sname+8;
-			sprintf(sectionname, "logfile:%s", sfn);
+			snprintf(sectionname, sizeof(sectionname), "logfile:%s", sfn);
 			onecolor = check_file(hinfo, clientclass, sfn, swalk->sdata, sectionname, filesummary, &sz, &id, &trackit, &anyrules);
 			if (trackit) {
 				/* Save the size data for later DATA message to track file sizes */
 				if (id == NULL) id = sfn;
 #ifdef _LARGEFILE_SOURCE
-				sprintf(msgline, "%s:%lld\n", nocolon(id), (long long int)sz);
+				snprintf(msgline, sizeof(msgline), "%s:%lld\n", nocolon(id), (long long int)sz);
 #else
-				sprintf(msgline, "%s:%ld\n", nocolon(id), (long int)sz);
+				snprintf(msgline, sizeof(msgline), "%s:%ld\n", nocolon(id), (long int)sz);
 #endif
 				addtobuffer(sizedata, msgline);
 				anyszdata = 1;
@@ -1437,13 +1697,13 @@ void file_report(char *hostname, char *clientclass, enum ostype_t os,
 		else if (strncmp(swalk->sname, "dir:", 4) == 0) {
 			unsigned long sz;
 			sfn = swalk->sname+4;
-			sprintf(sectionname, "dir:%s", sfn);
+			snprintf(sectionname, sizeof(sectionname), "dir:%s", sfn);
 			onecolor = check_dir(hinfo, clientclass, sfn, swalk->sdata, sectionname, filesummary, &sz, &id, &trackit);
 
 			if (trackit) {
 				/* Save the size data for later DATA message to track directory sizes */
 				if (id == NULL) id = sfn;
-				sprintf(msgline, "%s:%lu\n", nocolon(id), sz);
+				snprintf(msgline, sizeof(msgline), "%s:%lu\n", nocolon(id), sz);
 				addtobuffer(sizedata, msgline);
 				anyszdata = 1;
 			}
@@ -1455,22 +1715,22 @@ void file_report(char *hostname, char *clientclass, enum ostype_t os,
 		switch (onecolor) {
 		  case COL_GREEN:
 			if (!localmode) {
-				sprintf(msgline, "\n&green <a href=\"%s\">%s</a>\n", 
+				snprintf(msgline, sizeof(msgline), "\n&green <a href=\"%s\">%s</a>\n",
 					hostsvcclienturl(hostname, sectionname), sfn);
 			}
 			else {
-				sprintf(msgline, "\n&green %s\n", sfn);
+				snprintf(msgline, sizeof(msgline), "\n&green %s\n", sfn);
 			}
 			addtobuffer(greendata, msgline);
 			break;
 
 		  case COL_YELLOW: 
 			if (!localmode) {
-				sprintf(msgline, "\n&yellow <a href=\"%s\">%s</a>\n", 
+				snprintf(msgline, sizeof(msgline), "\n&yellow <a href=\"%s\">%s</a>\n",
 					hostsvcclienturl(hostname, sectionname), sfn);
 			}
 			else {
-				sprintf(msgline, "\n&yellow %s\n", sfn);
+				snprintf(msgline, sizeof(msgline), "\n&yellow %s\n", sfn);
 			}
 			addtobuffer(yellowdata, msgline);
 			addtostrbuffer(yellowdata, filesummary);
@@ -1478,11 +1738,11 @@ void file_report(char *hostname, char *clientclass, enum ostype_t os,
 
 		  case COL_RED:
 			if (!localmode) {
-				sprintf(msgline, "\n&red <a href=\"%s\">%s</a>\n", 
+				snprintf(msgline, sizeof(msgline), "\n&red <a href=\"%s\">%s</a>\n",
 					hostsvcclienturl(hostname, sectionname), sfn);
 			}
 			else {
-				sprintf(msgline, "\n&red %s\n", sfn);
+				snprintf(msgline, sizeof(msgline), "\n&red %s\n", sfn);
 			}
 			addtobuffer(reddata, msgline);
 			addtostrbuffer(reddata, filesummary);
@@ -1503,10 +1763,10 @@ void file_report(char *hostname, char *clientclass, enum ostype_t os,
 		init_status(filecolor);
 
 		group = getalertgroups();
-		if (group) sprintf(msgline, "status/group:%s ", group); else strcpy(msgline, "status ");
+		if (group) snprintf(msgline, sizeof(msgline), "status/group:%s ", group); else strcpy(msgline, "status ");
 		addtostatus(msgline);
 
-		sprintf(msgline, "%s.files %s %s - Files %s\n",
+		snprintf(msgline, sizeof(msgline), "%s.files %s %s - Files %s\n",
 			commafy(hostname), colorname(filecolor), 
 			(timestr ? timestr : "<No timestamp data>"),
 			(((filecolor == COL_RED) || (filecolor == COL_YELLOW)) ? "NOT ok" : "ok"));
@@ -1554,7 +1814,7 @@ void linecount_report(char *hostname, char *clientclass, enum ostype_t os,
 
 	if (!countdata) countdata = newstrbuffer(0);
 
-	sprintf(msgline, "data %s.linecounts\n", commafy(hostname));
+	snprintf(msgline, sizeof(msgline), "data %s.linecounts\n", commafy(hostname));
 	addtobuffer(countdata, msgline);
 
 	for (swalk = defsecthead; (swalk); swalk = swalk->next) {
@@ -1597,7 +1857,7 @@ void deltacount_report(char *hostname, char *clientclass, enum ostype_t os,
 
 	if (!countdata) countdata = newstrbuffer(0);
 
-	sprintf(msgline, "data %s.deltacounts\n", commafy(hostname));
+	snprintf(msgline, sizeof(msgline), "data %s.deltacounts\n", commafy(hostname));
 	addtobuffer(countdata, msgline);
 
 	for (swalk = defsecthead; (swalk); swalk = swalk->next) {
@@ -1640,7 +1900,7 @@ void unix_netstat_report(char *hostname, char *clientclass, enum ostype_t os,
 	if (!netstatstr) return;
 
 	msg = newstrbuffer(0);
-	sprintf(msgline, "data %s.netstat\n%s\n", commafy(hostname), osname(os));
+	snprintf(msgline, sizeof(msgline), "data %s.netstat\n%s\n", commafy(hostname), osname(os));
 	addtobuffer(msg, msgline);
 	addtobuffer(msg, netstatstr);
 	combo_add(msg);
@@ -1657,7 +1917,7 @@ void unix_ifstat_report(char *hostname, char *clientclass, enum ostype_t os,
 	if (!ifstatstr) return;
 
 	msg = newstrbuffer(0);
-	sprintf(msgline, "data %s.ifstat\n%s\n", commafy(hostname), osname(os));
+	snprintf(msgline, sizeof(msgline), "data %s.ifstat\n%s\n", commafy(hostname), osname(os));
 	addtobuffer(msg, msgline);
 	addtobuffer(msg, ifstatstr);
 	combo_add(msg);
@@ -1684,7 +1944,7 @@ void unix_vmstat_report(char *hostname, char *clientclass, enum ostype_t os,
 	}
 	if (strcmp(p+1,"Terminated") == 0) return;	/* vmstat process was killed early - ignore data */
 	msg = newstrbuffer(0);
-	sprintf(msgline, "data %s.vmstat\n%s\n", commafy(hostname), osname(os));
+	snprintf(msgline, sizeof(msgline), "data %s.vmstat\n%s\n", commafy(hostname), osname(os));
 	addtobuffer(msg, msgline);
 	addtobuffer(msg, p+1);
 	combo_add(msg);
@@ -1713,7 +1973,7 @@ void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 	clearalertgroups();
 	pchecks = clear_port_counts(hinfo, clientclass);
 
-	sprintf(msgline, "data %s.portcounts\n", commafy(hostname));
+	snprintf(msgline, sizeof(msgline), "data %s.portcounts\n", commafy(hostname));
 	addtobuffer(countdata, msgline);
 
 	if (pchecks > 0) {
@@ -1747,22 +2007,22 @@ void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 
 			*limtxt = '\0';
 			if (pmax == -1) {
-				if (pmin > 0) sprintf(limtxt, "%d or more", pmin);
-				else if (pmin == 0) sprintf(limtxt, "none");
+				if (pmin > 0) snprintf(limtxt, sizeof(limtxt), "%d or more", pmin);
+				else if (pmin == 0) snprintf(limtxt, sizeof(limtxt), "none");
 			}
 			else {
-				if (pmin > 0) sprintf(limtxt, "between %d and %d", pmin, pmax);
-				else if (pmin == 0) sprintf(limtxt, "at most %d", pmax);
+				if (pmin > 0) snprintf(limtxt, sizeof(limtxt), "between %d and %d", pmin, pmax);
+				else if (pmin == 0) snprintf(limtxt, sizeof(limtxt), "at most %d", pmax);
 			}
 
 			if (pcolor > portcolor) portcolor = pcolor;
 
 			if (pcolor == COL_GREEN) {
-				sprintf(msgline, "&green %s (found %d, req. %s)\n", pname, pcount, limtxt);
+				snprintf(msgline, sizeof(msgline), "&green %s (found %d, req. %s)\n", pname, pcount, limtxt);
 				addtobuffer(monmsg, msgline);
 			}
 			else {
-				sprintf(msgline, "&%s %s (found %d, req. %s)\n",
+				snprintf(msgline, sizeof(msgline), "&%s %s (found %d, req. %s)\n",
 					colorname(pcolor), pname, pcount, limtxt);
 				addtobuffer(monmsg, msgline);
 				addalertgroup(group);
@@ -1771,7 +2031,7 @@ void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 			if (ptrack) {
 				/* Save the size data for later DATA message to track port counts */
 				if (!pid) pid = "default";
-				sprintf(msgline, "%s:%u\n", pid, pcount);
+				snprintf(msgline, sizeof(msgline), "%s:%u\n", pid, pcount);
 				addtobuffer(countdata, msgline);
 				anycountdata = 1;
 			}
@@ -1789,10 +2049,10 @@ void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 		init_status(portcolor);
 
 		group = getalertgroups();
-		if (group) sprintf(msgline, "status/group:%s ", group); else strcpy(msgline, "status ");
+		if (group) snprintf(msgline, sizeof(msgline), "status/group:%s ", group); else strcpy(msgline, "status ");
 		addtostatus(msgline);
 
-		sprintf(msgline, "%s.ports %s %s - Ports %s\n",
+		snprintf(msgline, sizeof(msgline), "%s.ports %s %s - Ports %s\n",
 			commafy(hostname), colorname(portcolor), 
 			(timestr ? timestr : "<No timestamp data>"), 
 			(((portcolor == COL_RED) || (portcolor == COL_YELLOW)) ? "NOT ok" : "ok"));
@@ -2069,12 +2329,12 @@ void testmode(char *configfn)
  				char limtxt[1024];
 			
 				if (pmax == -1) {
-					if (pmin > 0) sprintf(limtxt, "%d or more", pmin);
-					else if (pmin == 0) sprintf(limtxt, "none");
+					if (pmin > 0) snprintf(limtxt, sizeof(limtxt), "%d or more", pmin);
+					else if (pmin == 0) snprintf(limtxt, sizeof(limtxt), "none");
 				}
 				else {
-					if (pmin > 0) sprintf(limtxt, "between %d and %d", pmin, pmax);
-					else if (pmin == 0) sprintf(limtxt, "at most %d", pmax);
+					if (pmin > 0) snprintf(limtxt, sizeof(limtxt), "between %d and %d", pmin, pmax);
+					else if (pmin == 0) snprintf(limtxt, sizeof(limtxt), "at most %d", pmax);
 				}
 
 				if (pcolor == COL_GREEN) {

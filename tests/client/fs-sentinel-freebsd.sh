@@ -144,13 +144,13 @@ df_section=$(printf '%s\n' "$out" | sed -n '/^\[df\]/,/^\[inode\]/p')
 inode_section=$(printf '%s\n' "$out" | sed -n '/^\[inode\]/,$p')
 assert_match 'srv:/exp[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+100%[[:space:]]+/net' "$df_section" \
 	"a wedged server must surface the mount in the disk report, not drop it"
-assert_match 'srv:/exp[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+100%[[:space:]]+/net' "$inode_section" \
-	"and in the inode report, whose columns are read positionally"
-# Shape, not just presence: the inode awk reads iused/ifree/%iused from fields
-# 6-8, so a marker row in the disk layout would be reformatted into nonsense
-# that still contains the mount name.
+assert_match 'srv:/exp[[:space:]]+-[[:space:]]+-[[:space:]]+-[[:space:]]+100%[[:space:]]+-[[:space:]]+-[[:space:]]+100%[[:space:]]+/net' "$inode_section" \
+	"and in the inode report: the client sends the marker in raw df -i layout, the server reshapes it"
+# Shape, not just presence: the client sends the marker as df -i prints it and the
+# server reads iused/ifree/%iused from fields 6-8 by name, so the marker must carry
+# those inode fields (- - 100%), not only the mount name.
 assert_contains "100% /net" "$inode_section" \
-	"the inode marker row must carry the inode columns, not the disk ones"
+	"the inode marker row must carry the inode columns, not only the mount"
 assert_contains "/dev/ada0p2" "$df_section" \
 	"a wedged remote server must not stale or block the local set"
 [ -f "$TMP/probe/df-probe-disk.pid" ] || fail "the wedged disk probe must be left recorded"

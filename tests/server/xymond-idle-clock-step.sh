@@ -14,9 +14,16 @@
 #   - three connections that send nothing are still open 2 seconds after
 #     the wall clock jumped 60 seconds ahead;
 #   - they are closed by the time 7 seconds have passed: the 5 seconds a
-#     silent connection gets still hold, on the monotonic clock.
+#     silent connection gets still hold, on the monotonic clock;
+#   - three more are closed within 7 seconds while the wall clock stands
+#     still. On a server with no other traffic the check for silent
+#     connections ran once per second of the wall clock: it did not run at
+#     all while that clock stood still, and up to a second late when the
+#     two clocks' seconds did not turn together -- 7 seconds for the 5, on
+#     a NetBSD lane.
 #
 # The step comes from a library injected into xymond that replaces time(),
+# 60 seconds ahead once one file exists and standing still once another does,
 # with LD_PRELOAD, or DYLD_INSERT_LIBRARIES and an interpose table on macOS;
 # both are set, and each system ignores the other. It reads its settings
 # once, when it loads, and writes a marker then: where xymond does not load
@@ -46,21 +53,30 @@ cat > "$work/stepclock.c" <<'EOF'
 #include <fcntl.h>
 #include <unistd.h>
 
-static char trigger[1024];
+static char trigger[1024], freeze[1024];
 
 __attribute__((constructor)) static void stepclock_init(void)
 {
 	const char *t = getenv("STEPCLOCK_TRIGGER"), *m = getenv("STEPCLOCK_MARKER");
+	const char *f = getenv("STEPCLOCK_FREEZE");
 	int fd;
 
 	if (t) strncpy(trigger, t, sizeof(trigger) - 1);
+	if (f) strncpy(freeze, f, sizeof(freeze) - 1);
 	if (m && ((fd = open(m, O_WRONLY | O_CREAT | O_TRUNC, 0644)) >= 0)) close(fd);
 }
 
-/* 60 seconds ahead once the trigger file exists */
+/* 60 seconds ahead once the trigger file exists; what it was when the freeze file appeared, from then on */
 static time_t stepped(time_t t)
 {
-	return (*trigger && (access(trigger, F_OK) == 0)) ? t + 60 : t;
+	static time_t frozen = 0;
+
+	if (*trigger && (access(trigger, F_OK) == 0)) t += 60;
+	if (*freeze && (access(freeze, F_OK) == 0)) {
+		if (!frozen) frozen = t;
+		return frozen;
+	}
+	return t;
 }
 
 #ifdef __APPLE__
@@ -99,7 +115,7 @@ sed -e 's|^XYMONHOME=.*|XYMONHOME="'"$work"'/home"|' \
 	"$XYMONSERVER_CFG" > "$work/xymonserver.cfg"
 
 P=$(free_port)
-env STEPCLOCK_TRIGGER="$work/step" STEPCLOCK_MARKER="$work/loaded" \
+env STEPCLOCK_TRIGGER="$work/step" STEPCLOCK_FREEZE="$work/freeze" STEPCLOCK_MARKER="$work/loaded" \
 	LD_PRELOAD="$work/stepclock.so" DYLD_INSERT_LIBRARIES="$work/stepclock.so" \
 	"$XYMOND" --no-daemon --listen="127.0.0.1:$P" \
 	--hosts="$work/hosts.cfg" --env="$work/xymonserver.cfg" \
@@ -130,4 +146,10 @@ got=$("$work/harness" count 127.0.0.1 "$P" 3 7 2>&1) || fail "the harness failed
 assert_contains "open 0" "$got" \
 	"silent connections were not closed within 7 seconds after the wall clock jumped ahead; xymond's log: $(cat "$work/xymond.log")"
 
-pass "a step of the wall clock neither drops a silent connection early nor keeps it past its 5 seconds"
+# The clock stands still: nothing else wakes xymond, and the 5 seconds run out all the same.
+: > "$work/freeze"
+got=$("$work/harness" count 127.0.0.1 "$P" 3 7 2>&1) || fail "the harness failed counting silent connections: $got"
+assert_contains "open 0" "$got" \
+	"silent connections were not closed within 7 seconds while the wall clock stood still; xymond's log: $(cat "$work/xymond.log")"
+
+pass "a step of the wall clock neither drops a silent connection early nor keeps it past its 5 seconds, and a wall clock standing still does not keep it either"

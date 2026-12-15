@@ -20,7 +20,9 @@
 #     one, and one the CA did not issue, and accepts web01;
 #   - the identity is the subjectAltName, letter case aside, never the CN;
 #   - a private key that others may read is refused, as is a key that does
-#     not match its certificate.
+#     not match its certificate;
+#   - the handshake reserves one ALPN id (#1068): it is negotiated when offered,
+#     and a client offering a foreign id still connects, with none selected.
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -70,6 +72,19 @@ expect mtls-web01       "server: ok" "client: ok" \
 	"name other.example.com: 0" "name not-the-name-checked: 0"
 expect mtls-optional    "server: ok" "name web01.example.com: 1"
 
+# ALPN: the handshake reserves one protocol id (#1068). A client offering it has
+# it selected; a client offering a foreign id still connects, with none chosen --
+# the server degrades to no-ALPN (NOACK), it does not send a fatal alert. Skipped
+# where the build's OpenSSL predates ALPN and the id cannot be advertised.
+alpnout=$("$work/harness" "$work" full-name 2>&1) || fail "case full-name did not run: $alpnout"
+case $alpnout in
+	*"alpn: unsupported"*) : "this OpenSSL predates ALPN" ;;
+	*)
+		assert_contains "alpn: xymon/1" "$alpnout" "the handshake negotiates the reserved ALPN id"
+		expect alpn-foreign "server: ok" "client: ok" "alpn: -"
+		;;
+esac
+
 # The private key's permissions, and whether it belongs to its certificate
 cp "$work/server.key" "$work/open.key"
 chmod 644 "$work/open.key"
@@ -81,4 +96,4 @@ got=$("$work/harness" ctx-error "$work/server.pem" "$work/web01.key")
 [ "$got" != ok ] || fail "a key that does not belong to its certificate was accepted"
 assert_contains "web01.key" "$got" "the refusal of a mismatched key does not name the key"
 
-pass "xymontls verifies a server by name or address, falls back on the system's trust store, requires and verifies client certificates, takes a client's identity from its subjectAltName only, and refuses an exposed or mismatched key"
+pass "xymontls verifies a server by name or address, falls back on the system's trust store, requires and verifies client certificates, takes a client's identity from its subjectAltName only, refuses an exposed or mismatched key, and reserves one ALPN id in the handshake without refusing a client that offers another"

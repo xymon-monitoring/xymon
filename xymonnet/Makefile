@@ -31,34 +31,47 @@ xymonnet: $(NETTESTOBJS) $(XYMONCOMMLIB) $(XYMONTIMELIB) $(XYMONLIBS)
 xymonping: $(PINGTESTOBJS) $(XYMONTIMELIB) ../lib/libxymon.a
 	$(CC) $(LDFLAGS) $(CFLAGS) -o $@ $(PINGTESTOBJS) $(XYMONTIMELIBS) $(XYMONCOMMLIBS)
 
+# The local headers each object includes: without them, changing a header
+# such as xymonnet.h -- a struct layout -- leaves the other objects built
+# against the old one. CMake works these out itself; make needs them listed.
+xymonnet.o: xymonnet.h contest.h httptest.h dns.h ldaptest.h httpresult.h httpcookies.h
+contest.o: xymonnet.h contest.h httptest.h dns.h
+httptest.o: xymonnet.h contest.h httptest.h dns.h httpcookies.h
+httpresult.o: xymonnet.h contest.h httpresult.h httpcookies.h
+ldaptest.o: xymonnet.h ldaptest.h
+dns.o: dns.h dns2.h
+dns2.o: dns2.h
+httpcookies.o: httpcookies.h
+xymonnetprobe: xymonnet.h contest.h httptest.h dns.h
+
 xymonnet.o: xymonnet.c ntpprobe.c udpquery.h
-	$(CC) $(CFLAGS) $(SSLFLAGS) $(LDAPFLAGS) $(SSLINCDIR) $(LDAPINCDIR) -c -o $@ xymonnet.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SSLFLAGS) $(LDAPFLAGS) $(SSLINCDIR) $(LDAPINCDIR) -c -o $@ xymonnet.c
 
 udpquery.o: udpquery.c udpquery.h
 
 ldaptest.o: ldaptest.c
-	$(CC) $(CFLAGS) $(LDAPFLAGS) $(LDAPINCDIR) -c -o $@ ldaptest.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDAPFLAGS) $(LDAPINCDIR) -c -o $@ ldaptest.c
 
 httptest.o: httptest.c
-	$(CC) $(CFLAGS) $(SSLFLAGS) $(SSLINCDIR) -c -o $@ httptest.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SSLFLAGS) $(SSLINCDIR) -c -o $@ httptest.c
 
 httpresult.o: httpresult.c
-	$(CC) $(CFLAGS) $(SSLFLAGS) $(SSLINCDIR) -c -o $@ httpresult.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SSLFLAGS) $(SSLINCDIR) -c -o $@ httpresult.c
 
 contest.o: contest.c
-	$(CC) $(CFLAGS) $(SSLFLAGS) $(SSLINCDIR) -c -o $@ contest.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(SSLFLAGS) $(SSLINCDIR) -c -o $@ contest.c
 
 dns.o: dns.c
-	$(CC) $(CFLAGS) $(CARESINCDIR) -c -o $@ dns.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CARESINCDIR) -c -o $@ dns.c
 
 dns2.o: dns2.c
-	$(CC) $(CFLAGS) $(CARESINCDIR) -c -o $@ dns2.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(CARESINCDIR) -c -o $@ dns2.c
 
 beastat: $(BEASTATOBJS) $(XYMONCOMMLIB) $(XYMONTIMELIB)
 	$(CC) $(LDFLAGS) $(CFLAGS) -o $@ $(RPATHOPT) $(BEASTATOBJS) $(XYMONCOMMLIBS) $(XYMONTIMELIBS) $(PCRELIBS)
 
 beastat.o: beastat.c
-	$(CC) $(CFLAGS) $(PCREINCDIR) -c -o $@ beastat.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PCREINCDIR) -c -o $@ beastat.c
 
 
 xymonnetprobe: contest.c httptest.o dns.o dns2.o httpcookies.o $(XYMONCOMMLIB) $(XYMONTIMELIB)
@@ -72,73 +85,71 @@ xymon-snmpcollect: xymon-snmpcollect.o $(XYMONCOMMLIB) $(XYMONTIMELIB)
 	$(CC) $(LDFLAGS) -o $@ xymon-snmpcollect.o $(SNMPLIBS) ../lib/libxymon.a $(XYMONCOMMLIBS) $(XYMONTIMELIBS)
 
 xymon-snmpcollect.o: xymon-snmpcollect.c
-	$(CC) $(CFLAGS) -I. $(SNMPINCDIR) -c -o $@ xymon-snmpcollect.c
+	$(CC) $(CPPFLAGS) $(CFLAGS) -I. $(SNMPINCDIR) -c -o $@ xymon-snmpcollect.c
 
 ################################################
 # Default compilation rules
 ################################################
 %.o: %.c
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 %.sh: %.sh.DIST
-	cat $< | sed -e 's!@XYMONHOME@!$(XYMONHOME)!g' | sed -e 's!@RUNTIMEDEFS@!$(RUNTIMEDEFS)!g' >$@
+	XYMONHOME='$(XYMONHOME)' RUNTIMEDEFS='$(RUNTIMEDEFS)' ../build/subst.sh XYMONHOME RUNTIMEDEFS <$< >$@
 	chmod 755 $@
 
 clean:
 	rm -f *.o *.a *~ $(PROGRAMS) $(EXTENSIONS) $(DBGTOOLS)
 
 
+# install-safe places each file and directory without following a symlink at
+# the destination name, owning and moding it as it goes. See client/Makefile.
+INSTALLSAFE = ../build/install-safe
+ifndef PKGBUILD
+ISOWN = -o $(XYMONUSER) -g `$(IDTOOL) -g $(XYMONUSER)`
+endif
+
 install: install-bin install-ext install-config install-man
 
 install-bin: $(PROGRAMS)
-ifndef PKGBUILD
-	chown $(XYMONUSER) $(PROGRAMS)
-	chgrp `$(IDTOOL) -g $(XYMONUSER)` $(PROGRAMS)
-	chmod 755 $(PROGRAMS)
-endif
-	cp -fp $(PROGRAMS) $(INSTALLROOT)$(INSTALLBINDIR)/
+	# xymonping needs raw sockets, so outside a package build it is installed
+	# setuid-root -- as a fresh copy from the trusted build output, never by
+	# chmod'ing the installed, Xymon-owned file in place (which that user could
+	# replace first). A setuid mode is accepted only root-owned and not
+	# group/world-writable (4755 is). Where the install is not run as root the
+	# copy to root fails, and it falls back to a plain Xymon-owned install, as the
+	# old best-effort chmod did. Under PKGBUILD the setuid bit is left to the
+	# packaging, so a staged xymonping is installed plain like the rest.
+	for f in $(PROGRAMS); do \
+		if [ "$$f" = xymonping ] && [ -z "$(PKGBUILD)" ]; then \
+			$(INSTALLSAFE) copy -m 4755 -o root $$f $(INSTALLROOT)$(INSTALLBINDIR)/$$f \
+			|| $(INSTALLSAFE) copy -m 755 $(ISOWN) $$f $(INSTALLROOT)$(INSTALLBINDIR)/$$f \
+			|| exit 1; \
+		else \
+			$(INSTALLSAFE) copy -m 755 $(ISOWN) $$f $(INSTALLROOT)$(INSTALLBINDIR)/$$f || exit 1; \
+		fi; \
+	done
 
 install-ext: $(EXTENSIONS)
-ifndef PKGBUILD
-	chown $(XYMONUSER) $(EXTENSIONS)
-	chgrp `$(IDTOOL) -g $(XYMONUSER)` $(EXTENSIONS)
-	chmod 755 $(EXTENSIONS)
-endif
-	cp -fp $(EXTENSIONS) $(INSTALLROOT)$(INSTALLEXTDIR)/
+	for f in $(EXTENSIONS); do $(INSTALLSAFE) copy -m 755 $(ISOWN) $$f $(INSTALLROOT)$(INSTALLEXTDIR)/$$f || exit 1; done
 
 # The debug tool "all" builds, xymonnetprobe -- contest.c built standalone,
 # to run one of xymonnet's network tests by hand -- is otherwise discarded:
 # nothing installs it, exactly like lib/'s diagnostics. Reached from the
 # top-level "make install-tools"; deliberately not part of "install".
 install-tools: $(DBGTOOLS)
-	@mkdir -p $(INSTALLROOT)$(INSTALLBINDIR)
-	cp -fp xymonnetprobe $(INSTALLROOT)$(INSTALLBINDIR)/xymonnetprobe
-	chmod 755 $(INSTALLROOT)$(INSTALLBINDIR)/xymonnetprobe
-ifndef PKGBUILD
-	chown $(XYMONUSER) $(INSTALLROOT)$(INSTALLBINDIR)/xymonnetprobe
-	chgrp `$(IDTOOL) -g $(XYMONUSER)` $(INSTALLROOT)$(INSTALLBINDIR)/xymonnetprobe
-endif
+	$(INSTALLSAFE) mkdir -m 755 $(INSTALLROOT)$(INSTALLBINDIR)
+	$(INSTALLSAFE) copy -m 755 $(ISOWN) xymonnetprobe $(INSTALLROOT)$(INSTALLBINDIR)/xymonnetprobe
 
 install-config:
-	../build/merge-sects protocols.cfg $(INSTALLROOT)$(INSTALLETCDIR)/protocols.cfg
-ifndef PKGBUILD
-	chown $(XYMONUSER) $(INSTALLROOT)$(INSTALLETCDIR)/protocols.cfg
-	chgrp `$(IDTOOL) -g $(XYMONUSER)` $(INSTALLROOT)$(INSTALLETCDIR)/protocols.cfg
-	chmod 644 $(INSTALLROOT)$(INSTALLETCDIR)/protocols.cfg
-endif
+	# protocols.cfg is installed over the old copy on every upgrade (it has no .d
+	# drop-in). See releasenotes.d.
+	d="$(INSTALLROOT)$(INSTALLETCDIR)/protocols.cfg"; \
+	if [ -f "$$d" ] && [ ! -L "$$d" ]; then $(INSTALLSAFE) copy -m 600 "$$d" "$$d.bak" || exit 1; fi; \
+	$(INSTALLSAFE) copy -m 644 $(ISOWN) protocols.cfg "$$d"
 
 install-man:
-ifndef PKGBUILD
-	chown $(XYMONUSER) *.1 *.5
-	chgrp `$(IDTOOL) -g $(XYMONUSER)` *.1 *.5
-	chmod 644 *.1 *.5
-endif
-	mkdir -p $(INSTALLROOT)$(MANROOT)/man1 $(INSTALLROOT)$(MANROOT)/man5
-ifndef PKGBUILD
-	chown $(XYMONUSER) $(INSTALLROOT)$(MANROOT)/man1 $(INSTALLROOT)$(MANROOT)/man5
-	chgrp `$(IDTOOL) -g $(XYMONUSER)` $(INSTALLROOT)$(MANROOT)/man1 $(INSTALLROOT)$(MANROOT)/man5
-	chmod 755 $(INSTALLROOT)$(MANROOT)/man1 $(INSTALLROOT)$(MANROOT)/man5
-endif
-	cp -fp *.1 $(INSTALLROOT)$(MANROOT)/man1/
-	cp -fp *.5 $(INSTALLROOT)$(MANROOT)/man5/
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(MANROOT)/man1
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(MANROOT)/man5
+	for m in *.1; do $(INSTALLSAFE) copy -m 644 $(ISOWN) $$m $(INSTALLROOT)$(MANROOT)/man1/$$m || exit 1; done
+	for m in *.5; do $(INSTALLSAFE) copy -m 644 $(ISOWN) $$m $(INSTALLROOT)$(MANROOT)/man5/$$m || exit 1; done
 

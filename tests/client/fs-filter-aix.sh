@@ -52,28 +52,29 @@ FSF_DECOY='procf*'
 # one are skipped, and nothing else is.
 FSF_INODE_FILTERED=no
 
-# df -Ik, and the System V df -i behind [inode]. That one is not shaped like
-# the disk report at all: the mount point comes FIRST, under a two-word
-# "Mount Dir" heading the client seds to Mount_Dir so its awk sees one field.
-# Reshuffled by the client into "Filesystem itotal iused avail %iused Mounted
-# on", which is where aix.c's "avail", "%iused" and "Mounted" come from.
-# (AIX Commands Reference, df: "Mount Dir Filesystem iused avail itotal %iused".)
+# df -Ik for [df], df -v for [inode]. df -v is tabular with the disk columns
+# before the inode ones: "Filesystem 512-blocks Used Free %Used Iused Ifree
+# %Iused Mounted on". The client sends it as it prints; the server reads
+# Iused/Ifree/%Iused/Mounted by name (aix.c's "avail|ifree", "%iused", "Mounted"
+# match case-insensitively). The System V df -i is no longer used -- its layout
+# put the mount point first, which the server could not read by position.
+# The df -v inode handling itself (no-inode drop, header-hold, wrap, failure
+# marker) is pinned in tests/client/inode-aix.sh.
 FSF_DISK_HEADER='Filesystem 1024-blocks Used Free %%Used Mounted on'
 FSF_DISK_ROW='/dev/hd4 1048576 319992 728584 31%% %s'
-FSF_INODE_HEADER='Mount Dir  Filesystem   iused    avail   itotal  %%iused'
-FSF_INODE_ROW='%s /dev/hd4 1504 6688 8192 19%%'
-# No inode accounting: itotal 0, which is what the reference shows for /proc
-# and what the client's "$5>0" guard drops - field 5 of the seded row is
-# itotal, a bare integer, so the comparison is a numeric one.
-FSF_INODE_NOLIMIT_ROW='%s /dev/hd4 0 0 0 0'
+FSF_INODE_HEADER='Filesystem 512-blocks Used Free %%Used Iused Ifree %%Iused Mounted on'
+FSF_INODE_ROW='/dev/hd4 2097152 639984 1457168 31%% 1504 6688 19%% %s'
+# No inode accounting: df -v prints "-" for the inode columns, which the
+# client's guard (Iused "-", field 6) drops.
+FSF_INODE_NOLIMIT_ROW='/dev/hd4 2097152 1048576 1048576 50%% - - - %s'
 
 # There is no exclusion argument: df is asked for everything and the client
 # filters what comes back. "-T local" is two arguments, which AIX df requires
-# and the single-argument form it rejects; the inode df spells the same thing -l.
+# and the single-argument form it rejects; the inode df (df -v) spells it the same.
 FSF_STUB_PARSE='_prev=
 for a in "$@"; do
 	case "$a" in
-		-i) _inode=1 ;;
+		-v) _inode=1 ;;
 		-l) _local=1 ;;
 		local) [ "$_prev" = "-T" ] && _local=1 ;;
 	esac
@@ -187,34 +188,12 @@ TABLE
 EOF
 chmod +x "$STUB/mount"
 
-# The System V df behind [inode], recording its operands.
-SYSVDF="$STUB/sysv-df"
-cat > "$SYSVDF" <<EOF
-#!/bin/sh
-printf '%s\\n' "\$@" >> "$TMP/sysvdf.args"
-_l=no
-for _a in "\$@"; do [ "\$_a" = "-l" ] && _l=yes; done
-cat <<'TABLE' | { [ "\$_l" = yes ] && grep -v '^/mnt ' || cat; }
-Mount Dir  Filesystem   iused    avail   itotal  %iused
-/          /dev/hd4      1504     6688     8192     19%
-/mnt       srv:/export   1504     6688     8192     19%
-TABLE
-EOF
-chmod +x "$SYSVDF"
-
 FSF="$TMP/aix-df-section.sh"
 fsf_extract "$FSF" "" '\[inode\]'
-FSFI="$TMP/aix-df-inode-section.sh"
-fsf_extract "$FSFI" "s!/usr/sysv/bin/df!$SYSVDF!" '\[mount\]'
 
 run_df() {
 	( cd "$TMP" && env "$@" $FSF_SHELL "$FSF" ) 2> "$STDERR_LOG" \
 		|| fail "extracted [df] block exited non-zero: $(cat "$STDERR_LOG")"
-}
-
-run_full() {
-	( cd "$TMP" && env "$@" $FSF_SHELL "$FSFI" ) 2> "$STDERR_LOG" \
-		|| fail "extracted [df]+[inode] block exited non-zero: $(cat "$STDERR_LOG")"
 }
 
 # The namefs overlay on /data goes, the jfs2 filesystem under the same mount
@@ -262,138 +241,6 @@ assert_match '(^|
 local($|
 )' "$(cat "$DF_LOG")" \
 	"an invalid DF_LOCAL_ONLY must fall back to the safe default, not drop the flag"
-
-# --- the inode df is kept off remote mounts too ------------------------------
-
-# Guarding only the disk report would leave the inode df reaching the same dead
-# mount. /usr/sysv/bin/df spells local-only as "-l", not "-T local".
-
-: > "$TMP/sysvdf.args"
-run_full >/dev/null
-args=$(cat "$TMP/sysvdf.args")
-assert_contains "-i" "$args" "the inode df must still be asked for inode counts"
-assert_match '(^|
-)-l($|
-)' "$args" \
-	"the System V df must be given -l, so the inode report never reaches a remote server"
-out=$(run_full)
-assert_not_contains " /mnt" "$(printf '%s\n' "$out" | sed -n '/^\[inode\]/,$p')" \
-	"a remote mount must not appear in the inode report when df was told local only"
-
-: > "$TMP/sysvdf.args"
-run_full XYMONCLIENT_FS_DF_LOCAL_ONLY=no >/dev/null
-args=$(cat "$TMP/sysvdf.args")
-assert_equal "-i" "$args" \
-	"DF_LOCAL_ONLY=no must ask the inode df about every filesystem"
-
-# With every inode row gone the section must be empty, not header-only. Unlike
-# the disk report the colour is the same either way - unix_inode_report()
-# exempts an empty inode section, for the Solaris host whose filesystems are
-# all ZFS - but an empty one has the server name the reason ("No filesystems
-# reporting inode data") instead of echoing a header for zero filesystems.
-cat > "$SYSVDF" <<EOF
-#!/bin/sh
-cat <<'TABLE'
-Mount Dir  Filesystem   iused    avail   itotal  %iused
-TABLE
-EOF
-chmod +x "$SYSVDF"
-out=$(run_full)
-inode_sec=$(printf '%s\n' "$out" | sed -n '/^\[inode\]/,$p' | sed 1d)
-assert_equal "" "$inode_sec" \
-	"an inode report with no rows must be empty, so the server names the reason instead of echoing a header for zero filesystems"
-
-# ... and a df that died is not that case. The server reads an empty inode
-# section as green on purpose - it is how a host with nothing inode-limited
-# reports - so it cannot tell a dead df from a legitimately empty report. Only
-# this side sees the exit status, so only this side can say which it was.
-cat > "$SYSVDF" <<'EOF'
-#!/bin/sh
-echo "df: illegal option -- l" >&2
-exit 2
-EOF
-chmod +x "$SYSVDF"
-out=$(run_full)
-inode_sec=$(printf '%s\n' "$out" | sed -n '/^\[inode\]/,$p' | sed 1d)
-assert_contains "Inode report collection failed: df exited 2 with no output" "$inode_sec" \
-	"a failed inode df must name its status, not leave a section the server reads as green"
-assert_not_contains "Mounted on" "$inode_sec" \
-	"the marker must carry no header - a header with no rows reads as a healthy report"
-assert_contains "reporting data as unavailable" "$(cat "$STDERR_LOG")" \
-	"a failed inode df must also say so on stderr, as the other clients do"
-
-# --- [inode] without the System V df -----------------------------------------
-
-# Some AIX 7.3 hosts have no /usr/sysv/bin/df. The client then asks the native
-# df -v and reshapes it; the report the server reads must be the one the System
-# V df gives for the same filesystems. The absolute path is repointed at one
-# that does not exist, and the df stub answers -v from the table below: /, a
-# device name long enough for df to wrap it, /proc with no inode accounting
-# ("-"), and a remote mount only "-T local" keeps out.
-NOSYSV="$TMP/no-such-dir/df"
-cat > "$STUB/df" <<EOF
-#!/bin/sh
-printf '%s\n' "\$@" >> "$DF_LOG"
-_v=no; _local=no; _prev=
-for _a in "\$@"; do
-	[ "\$_a" = "-v" ] && _v=yes
-	[ "\$_prev" = "-T" ] && [ "\$_a" = "local" ] && _local=yes
-	_prev="\$_a"
-done
-[ "\$_v" = yes ] || exit 0
-cat <<'TABLE' | { [ "\$_local" = yes ] && grep -v '^srv:/export ' || cat; }
-Filesystem    512-blocks      Used      Free %Used    Iused    Ifree %Iused Mounted on
-/dev/hd4         2097152    639984   1457168   31%     1504     6688    19% /
-/dev/fslv_with_a_long_name
-                 2097152   1048576   1048576   50%      200      800    20% /data
-/proc                  -         -         -     -        -        -     -  /proc
-srv:/export      2097152   1048576   1048576   50%      300      700    30% /mnt
-TABLE
-EOF
-chmod +x "$STUB/df"
-
-FSFN="$TMP/aix-df-inode-nosysv.sh"
-fsf_extract "$FSFN" "s!/usr/sysv/bin/df!$NOSYSV!" '\[mount\]'
-
-run_nosysv() {
-	( cd "$TMP" && env "$@" $FSF_SHELL "$FSFN" ) 2> "$STDERR_LOG" \
-		|| fail "extracted [df]+[inode] block without the System V df exited non-zero: $(cat "$STDERR_LOG")"
-}
-
-: > "$DF_LOG"
-out=$(run_nosysv)
-inode_sec=$(printf '%s\n' "$out" | sed -n '/^\[inode\]/,$p' | sed 1d)
-expected=$(printf '%-20s %10s %10s %10s %10s %s\n' \
-	Filesystem itotal iused avail %iused "Mounted on" \
-	/dev/hd4 8192 1504 6688 19% / \
-	/dev/fslv_with_a_long_name 1000 200 800 20% /data)
-assert_equal "$expected" "$inode_sec" \
-	"without the System V df, [inode] must come from df -v in the System V layout, a wrapped device name joined and a filesystem without inode counts dropped"
-assert_match '(^|
-)-v
--T
-local($|
-)' "$(cat "$DF_LOG")" \
-	"the df -v behind [inode] must be kept off remote mounts with -T local, as the disk report is"
-
-: > "$DF_LOG"
-out=$(run_nosysv XYMONCLIENT_FS_DF_LOCAL_ONLY=no)
-inode_sec=$(printf '%s\n' "$out" | sed -n '/^\[inode\]/,$p' | sed 1d)
-assert_contains "30% /mnt" "$inode_sec" \
-	"DF_LOCAL_ONLY=no must let the df -v behind [inode] report remote filesystems"
-
-# A df -v that dies leaves nothing to reshape, and must get the marker the
-# System V df gets, not a header the reshaping invented.
-cat > "$STUB/df" <<'EOF'
-#!/bin/sh
-for _a in "$@"; do [ "$_a" = "-v" ] && { echo "df: not a recognized flag: v" >&2; exit 2; }; done
-exit 0
-EOF
-chmod +x "$STUB/df"
-out=$(run_nosysv)
-inode_sec=$(printf '%s\n' "$out" | sed -n '/^\[inode\]/,$p' | sed 1d)
-assert_equal "Inode report collection failed: df exited 2 with no output" "$inode_sec" \
-	"a failed df -v must leave the failure marker alone in [inode], with no header"
 
 # --- a df that fails names its status ----------------------------------------
 

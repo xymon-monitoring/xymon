@@ -267,8 +267,11 @@ How the last report arrived: the TLS version (e.g. "TLSv1.3"), followed by
 or "local" for a report that did not come over a connection (from a
 scheduled task, or the backfeed queue). A status derived from a client
 message (cpu, disk, memory and the others xymond_client reports) shows how
-that client message arrived. Empty after xymond restarts until the next
-report, and for a status xymond set itself. Information only:
+that client message arrived. Through xymonproxy, or when msgcache replays
+a stored message, this names the last hop into xymond: the transport and
+\fBsender\fR are that relay\(aqs connection (for example "plaintext" when the
+relay does not use TLS), not the client\(aqs own. Empty after xymond restarts
+until the next report, and for a status xymond set itself. Information only:
 nothing alerts or changes color on it.
 .IP "\fBcookie\fR"
 Either \-1 or the cookie value used to acknowledge an alert.
@@ -422,8 +425,11 @@ How the last report arrived: the TLS version (e.g. "TLSv1.3"), followed by
 or "local" for a report that did not come over a connection (from a
 scheduled task, or the backfeed queue). A status derived from a client
 message (cpu, disk, memory and the others xymond_client reports) shows how
-that client message arrived. Empty after xymond restarts until the next
-report, and for a status xymond set itself. Information only:
+that client message arrived. Through xymonproxy, or when msgcache replays
+a stored message, this names the last hop into xymond: the transport and
+\fBsender\fR are that relay\(aqs connection (for example "plaintext" when the
+relay does not use TLS), not the client\(aqs own. Empty after xymond restarts
+until the next report, and for a status xymond set itself. Information only:
 nothing alerts or changes color on it. The client column (CLIENTCOLUMN)
 shows how the host\(aqs last client message arrived, and its sender is
 where that message came from; the info and trends columns, which xymond

@@ -69,11 +69,14 @@ FSF_ARGV_EXCLUDE_PSEUDO="-P -x $FSF_PSEUDO_TYPE"
 # exclude (sysfs, proc, overlay), the remote ones (nfs, nfs4, cifs -- all nodev,
 # which is why surfacing them needs INCLUDE_TYPES as well as DF_LOCAL_ONLY=no),
 # the real local filesystems that merely happen to be nodev and are included by
-# default (tmpfs, zfs), the never-excluded rootfs, and device-backed types.
+# default (tmpfs, zfs, jffs2, ubifs), the never-excluded rootfs, and
+# device-backed types.
 cat > "$TMP/proc.filesystems" <<'EOF'
 nodev	sysfs
 nodev	tmpfs
 nodev	zfs
+nodev	jffs2
+nodev	ubifs
 nodev	proc
 nodev	overlay
 nodev	fuse
@@ -139,6 +142,8 @@ assert_contains " -x squashfs " "$args" "including squashfs"
 assert_contains " -x fuse.snapfuse " "$args" "and the FUSE spelling snapd falls back to"
 assert_not_contains " -x tmpfs "  "$args" "tmpfs is nodev but real, and stays"
 assert_not_contains " -x zfs "    "$args" "so does zfs"
+assert_not_contains " -x jffs2 "  "$args" "jffs2 flash is nodev but real (an OpenWrt /overlay), and stays"
+assert_not_contains " -x ubifs "  "$args" "so does ubifs"
 assert_not_contains " -x rootfs " "$args" "rootfs is never excluded"
 assert_not_contains " -x ext4 "   "$args" "a device-backed type is not touched"
 
@@ -184,5 +189,13 @@ _out=$(cd "$TMP" && env DF_FAIL=1 XYMONCLIENT_FS_DF_LOCAL_ONLY=no \
 	/bin/sh "$NOMOUNTS" 2>/dev/null || true)
 fsf_assert_loud "$_out" \
 	"a df failure with no readable mount list must still be loud"
+# ... and with every type excluded: without the mount list, the client cannot
+# tell an exclusion from a failure, and must not claim the first.
+_out=$(cd "$TMP" && env "XYMONCLIENT_FS_EXCLUDE_TYPES=$FSF_ALL_TYPES" \
+	/bin/sh "$NOMOUNTS" 2>/dev/null || true)
+fsf_assert_loud "$_out" \
+	"an empty report with no readable mount list must still be loud"
+assert_not_contains "every filesystem excluded" "$_out" \
+	"an empty report is not called an exclusion when the mount list cannot be read"
 
 pass "xymonclient-linux.sh: the FS filter contract, nodev exclusions, and the hard-block guard -- Linux df/mount output replayed from fixtures"

@@ -55,7 +55,9 @@ install_vars() {
 		"XYMONLOGDIR=$d/log" "XYMONRUNDIR=$d/run" "MANROOT=$d/man" \
 		"INSTALLBINDIR=$d/top/server/bin" "INSTALLETCDIR=$d/etc" \
 		"INSTALLEXTDIR=$d/top/server/ext" "INSTALLTMPDIR=$d/var/tmp" \
-		"INSTALLWEBDIR=$d/etc/web" "INSTALLWWWDIR=$d/var/www"
+		"INSTALLWEBDIR=$d/etc/web" "INSTALLWWWDIR=$d/var/www" \
+		"INSTALLCLIENTETCDIR=$d/top/client/etc" "INSTALLCLIENTBINDIR=$d/top/client/bin" \
+		"INSTALLCLIENTTMPDIR=$d/top/client/tmp" "INSTALLCLIENTLOGDIR=$d/top/client/logs"
 }
 
 # run_make DEST LOG TARGET [VAR=VALUE...] -- make TARGET with DEST's paths.
@@ -128,7 +130,7 @@ for sub in gifs help menu; do
 		|| fail "with INSTALLSTATICWWWDIR, www/$sub must resolve to static/$sub"
 done
 [ -n "$(ls -A "$d/static/gifs")" ] || fail "with INSTALLSTATICWWWDIR, static/gifs is empty"
-for sub in notes html wml; do
+for sub in notes html; do
 	[ -d "$d/var/www/$sub" ] && [ ! -L "$d/var/www/$sub" ] \
 		|| fail "with INSTALLSTATICWWWDIR, www/$sub is written at run time and must stay a real directory"
 done

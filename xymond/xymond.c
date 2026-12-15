@@ -1154,11 +1154,22 @@ static void warn_unreachable_hostnames(void)
 	for (hrec = first_host(); hrec; hrec = next_host(hrec, 0)) {
 		char *name = xmh_item(hrec, XMH_HOSTNAME);
 
-		/* A literal comma is web-unreachable even though XYMON_HOSTNAME_CHARS
-		 * lists it (the CGIs need it for the 192,168,1,1 IP spelling): every
-		 * generated URL runs the name through uncommafy(), so a configured
-		 * "foo,bar" resolves to "foo.bar" -- a different host. */
-		if (name && (!hostname_web_safe(name) || strchr(name, ',')))
+		if (!name) continue;
+
+		/* A literal comma is not monitored at all, although
+		 * XYMON_HOSTNAME_CHARS lists it (the CGIs need it for the 192,168,1,1
+		 * IP spelling): get_hts() runs the hostname of every status message
+		 * through uncommafy(), so the results for a configured "foo,bar" arrive
+		 * as "foo.bar" and never match this entry. Say so, rather than the
+		 * "it is monitored" of the message below. */
+		if (strchr(name, ',')) {
+			char *arrives = strdup(name);
+
+			uncommafy(arrives);
+			errprintf("Warning: hostname '%s' in hosts.cfg contains a comma; xymond turns it into a period on every status message, so its results arrive as '%s' and the host is not monitored. Remove the comma from the canonical name.\n", name, arrives);
+			xfree(arrives);
+		}
+		else if (!hostname_web_safe(name))
 			errprintf("Warning: hostname '%s' in hosts.cfg has characters the web interface cannot serve; it is monitored but its web pages are not reachable. Use an ASCII canonical name and a NAME: tag for the displayed spelling.\n", name);
 	}
 }
@@ -2572,7 +2583,7 @@ void handle_enadis(int enabled, conn_t *msg, char *sender)
 	else hwalk = xtreeData(rbhosts, hosthandle);
 
 	if (!oksender_host(maintsenders,
-		      (hwalk->ip && (strcmp(hwalk->ip, "0.0.0.0") != 0)) ? hwalk->ip : NULL,
+		      ((strcmp(hwalk->ip, "0.0.0.0") != 0) ? hwalk->ip : NULL),
 		      hwalk->hostname, msg, msg->buf)) goto done;
 
 	if (tname) {
@@ -2757,22 +2768,58 @@ void handle_ackinfo(char *msg, char *sender, xymond_log_t *log)
 
 void handle_notify(char *msg, char *sender, char *hostname, char *testname)
 {
-	char *msgtext, *channelmsg;
+	char *msgtext, *pagepath;
+	strbuffer_t *channelmsg;
 	void *hi;
 
 	dbgprintf("-> handle_notify\n");
 
 	hi = hostinfo(hostname);
-
 	msgtext = msg_data(msg, 0);
-	channelmsg = (char *)malloc(1024 + strlen(msgtext));
+
+	/*
+	 * The buffer was a fixed 1024 bytes of slack over the message text, with
+	 * the hostname, the testname and the pagepath list written into it as
+	 * well. None of those is bounded, and the list least of all - it carries
+	 * a path for every page the host is on - so a host on enough pages wrote
+	 * past the allocation.
+	 *
+	 * Build it in a strbuffer instead. Adding up the fields and counting the
+	 * separators in a format string by hand is the step that was wrong, and a
+	 * corrected hand-count is still a hand-count; this has no count to get
+	 * wrong.
+	 *
+	 * The empty-string fallbacks are not defensive padding: addtobuffer_many()
+	 * stops at its first NULL argument, so one NULL field does not leave a
+	 * gap, it truncates the message there. The pagepath is the one to watch -
+	 * guarding only the hostinfo lookup would let a NULL from xmh_item() take
+	 * the newline and the whole alert text with it - and posttochannel() and
+	 * handle_data() guard that same return the same way.
+	 */
+	channelmsg = newstrbuffer(0);
+	if (channelmsg == NULL) {
+		/* newstrbuffer() has logged the failure. */
+		dbgprintf("<- handle_notify (allocation failed)\n");
+		return;
+	}
+
+	/*
+	 * Read the pagepath here rather than earlier: it points into a static
+	 * strbuffer inside xmh_item(), so the less far that pointer is carried,
+	 * the less there is to go wrong if a call is ever inserted above it.
+	 */
+	pagepath = (hi ? xmh_item(hi, XMH_ALLPAGEPATHS) : NULL);
+
+	addtobuffer_many(channelmsg,
+		(hostname ? hostname : ""), "|",
+		(testname ? testname : ""), "|",
+		(pagepath ? pagepath : ""), "\n",
+		(msgtext ? msgtext : ""), NULL);
 
 	/* Tell the pagers */
-	sprintf(channelmsg, "%s|%s|%s\n%s", 
-		hostname, (testname ? testname : ""), (hi ? xmh_item(hi, XMH_ALLPAGEPATHS) : ""), msgtext);
-	posttochannel(pagechn, "notify", msg, sender, hostname, NULL, channelmsg);
+	posttochannel(pagechn, "notify", msg, sender, hostname, NULL, STRBUF(channelmsg));
 
-	xfree(channelmsg);
+	freestrbuffer(channelmsg);
 
 	dbgprintf("<- handle_notify\n");
 	return;
@@ -4744,19 +4791,31 @@ void do_message(conn_t *msg, char *origin)
 
 			xfree(msg->buf);
 
-			addtobuffer_many(response, 
-				"<?xml version='1.0' encoding='ISO-8859-1'?>\n",
+			/*
+			 * ServerName, Type and TestFlags are host-controlled (TestFlags
+			 * is copied verbatim from the status message), so each goes through
+			 * addtobuffer_xmlquoted() -- a lone & < > or a stray byte would
+			 * otherwise make the whole reply not well-formed. One filter call
+			 * per statement, since it writes straight to response.
+			 */
+			addtobuffer_many(response,
+				"<?xml version='1.0' encoding='", htmlcontentcharset(), "'?>\n",
 				"<ServerStatus>\n",
-				"  <ServerName>", 	h->hostname, 				"</ServerName>\n",
-				"  <Type>", 		log->test->name, 			"</Type>\n",
+				"  <ServerName>", NULL);
+			addtobuffer_xmlquoted(response, h->hostname, htmlcontentutf8(), 0);
+			addtobuffer_many(response, "</ServerName>\n", "  <Type>", NULL);
+			addtobuffer_xmlquoted(response, log->test->name, htmlcontentutf8(), 0);
+			addtobuffer_many(response, "</Type>\n",
 				"  <Status>", 		colnames[log->color], 			"</Status>\n",
-				"  <TestFlags>", 	(log->testflags ? log->testflags : ""), "</TestFlags>\n",
+				"  <TestFlags>", NULL);
+			addtobuffer_xmlquoted(response, (log->testflags ? log->testflags : ""), htmlcontentutf8(), 0);
+			addtobuffer_many(response, "</TestFlags>\n",
 				"  <LastChange>", 	timestr(log->lastchange), 		"</LastChange>\n",
 				"  <LogTime>", 		timestr(log->logtime), 			"</LogTime>\n",
 				"  <ValidTime>", 	timestr(log->validtime), 		"</ValidTime>\n",
 				"  <AckTime>", 		timestr(log->acktime), 			"</AckTime>\n",
 				"  <DisableTime>", 	timestr(log->enabletime), 		"</DisableTime>\n",
-				"  <Sender>", 		(log->sender ? log->sender : "xymond"),	"</Sender>\n", 
+				"  <Sender>", 		log->sender,	"</Sender>\n",
 				NULL);
 			timestr(-999);
 
@@ -4765,20 +4824,25 @@ void do_message(conn_t *msg, char *origin)
 			else
 				addtobuffer(response, "  <Cookie>N/A</Cookie>\n");
 
-			if (log->ackmsg && (log->acktime > now))
-				addtobuffer_many(response, "  <AckMsg><![CDATA[", log->ackmsg, "]]></AckMsg>\n", NULL);
+			if (log->ackmsg && (log->acktime > now)) {
+				addtobuffer(response, "  <AckMsg>");
+				addtobuffer_xmlquoted(response, log->ackmsg, htmlcontentutf8(), 1);
+				addtobuffer(response, "</AckMsg>\n");
+			}
 			else
 				addtobuffer(response, "  <AckMsg>N/A</AckMsg>\n");
 
-			if (log->dismsg && (log->enabletime > now))
-				addtobuffer_many(response, "  <DisMsg><![CDATA[", log->dismsg, "]]></DisMsg>\n", NULL);
+			if (log->dismsg && (log->enabletime > now)) {
+				addtobuffer(response, "  <DisMsg>");
+				addtobuffer_xmlquoted(response, log->dismsg, htmlcontentutf8(), 1);
+				addtobuffer(response, "</DisMsg>\n");
+			}
 			else
 				addtobuffer(response, "  <DisMsg>N/A</DisMsg>\n");
 
-			addtobuffer_many(response, 
-				"  <Message><![CDATA[", msg_data(log->message, 0), "]]></Message>\n",
-				"</ServerStatus>\n",
-				NULL);
+			addtobuffer(response, "  <Message>");
+			addtobuffer_xmlquoted(response, msg_data(log->message, 0), htmlcontentutf8(), 1);
+			addtobuffer_many(response, "</Message>\n", "</ServerStatus>\n", NULL);
 
 			msg->doingwhat = RESPONDING;
 			msg->buflen = STRBUFLEN(response);
@@ -4940,7 +5004,7 @@ void do_message(conn_t *msg, char *origin)
 
 		response = newstrbuffer(lastboardsize);
 
-		addtobuffer(response, "<?xml version='1.0' encoding='ISO-8859-1'?>\n");
+		addtobuffer_many(response, "<?xml version='1.0' encoding='", htmlcontentcharset(), "'?>\n", NULL);
 		addtobuffer(response, "<StatusBoard>\n");
 
 		for (hosthandle = xtreeFirst(rbhosts); (hosthandle != xtreeEnd(rbhosts)); hosthandle = xtreeNext(rbhosts, hosthandle)) {
@@ -4980,18 +5044,24 @@ void do_message(conn_t *msg, char *origin)
 				eoln = strchr(lwalk->message, '\n');
 				if (eoln) *eoln = '\0';
 
-				addtobuffer_many(response, 
+				/* Host-controlled fields through addtobuffer_xmlquoted(), one per statement; see xymondxlog above. */
+				addtobuffer_many(response,
 					"  <ServerStatus>\n",
-					"    <ServerName>", hwalk->hostname, "</ServerName>\n",
-					"    <Type>", lwalk->test->name, "</Type>\n",
+					"    <ServerName>", NULL);
+				addtobuffer_xmlquoted(response, hwalk->hostname, htmlcontentutf8(), 0);
+				addtobuffer_many(response, "</ServerName>\n", "    <Type>", NULL);
+				addtobuffer_xmlquoted(response, lwalk->test->name, htmlcontentutf8(), 0);
+				addtobuffer_many(response, "</Type>\n",
 					"    <Status>", colorname(lwalk->color), "</Status>\n",
-					"    <TestFlags>", (lwalk->testflags ? lwalk->testflags : ""), "</TestFlags>\n",
+					"    <TestFlags>", NULL);
+				addtobuffer_xmlquoted(response, (lwalk->testflags ? lwalk->testflags : ""), htmlcontentutf8(), 0);
+				addtobuffer_many(response, "</TestFlags>\n",
 					"    <LastChange>", timestr(lwalk->lastchange), "</LastChange>\n",
 					"    <LogTime>", timestr(lwalk->logtime), "</LogTime>\n",
 					"    <ValidTime>", timestr(lwalk->validtime), "</ValidTime>\n",
 					"    <AckTime>", timestr(lwalk->acktime), "</AckTime>\n",
 					"    <DisableTime>", timestr(lwalk->enabletime), "</DisableTime>\n",
-					"    <Sender>", (lwalk->sender ? lwalk->sender : "xymond"), "</Sender>\n",
+					"    <Sender>", lwalk->sender, "</Sender>\n",
 					NULL);
 				timestr(-999);
 
@@ -5000,10 +5070,9 @@ void do_message(conn_t *msg, char *origin)
 				else
 					addtobuffer(response, "    <Cookie>N/A</Cookie>\n");
 
-				addtobuffer_many(response, 
-					"    <MessageSummary><![CDATA[", lwalk->message, "]]></MessageSummary>\n",
-					"  </ServerStatus>\n",
-					NULL);
+				addtobuffer(response, "    <MessageSummary>");
+				addtobuffer_xmlquoted(response, lwalk->message, htmlcontentutf8(), 1);
+				addtobuffer_many(response, "</MessageSummary>\n", "  </ServerStatus>\n", NULL);
 
 				if (eoln) *eoln = '\n';
 			}
@@ -6337,6 +6406,29 @@ static int listener_count = 0;
 static int maxconnections = 0;		/* Connections open at once, at most; see MAXCONNECTIONS_RESERVE */
 static int conncount = 0;		/* Connections in the connhead list, dead ones included until purged */
 
+/*
+ * Refused connections are logged at most once a minute, so the log does not
+ * become the next thing to flood: the first at once, then how many came
+ * since, with the latest one's sender and reason. A count still held when the
+ * minute is up is logged from the main loop, so a burst that stops is still
+ * reported in full.
+ */
+typedef struct refusallog_t {
+	time_t lastlog;
+	int count;
+	char detail[256];	/* "from SENDER: reason", of the latest refusal */
+} refusallog_t;
+static refusallog_t refused_limit, refused_idle;
+
+static void refusal_flush(refusallog_t *r, time_t now)
+{
+	if (r->count && (now >= r->lastlog + 60)) {
+		errprintf("Refused %d connection(s) %s\n", r->count, r->detail);
+		r->lastlog = now;
+		r->count = 0;
+	}
+}
+
 /* The poll() array, grown to the connections of the pass; listeners take the first slots */
 static struct pollfd *pollfds = NULL;
 static int pollfds_size = 0;
@@ -6412,20 +6504,28 @@ static void set_maxconnections(void)
 	dbgprintf("Taking at most %d connections at once\n", maxconnections);
 }
 
-/* True when a listener already answers on 127.0.0.1 -- the wildcard, or
-   127.0.0.1 named outright. Only that address counts: it is where local
-   clients connect, and another 127.x address (Debian names the host
-   127.0.1.1) does not answer for it. A second socket over the wildcard is
-   refused on Linux anyway. */
-static int listeners_cover_loopback(void)
+/* True when a listener of this family already answers on its loopback --
+   the wildcard, or 127.0.0.1 / ::1 named outright. Only that address counts:
+   it is where local clients connect, and another 127.x address (Debian names
+   the host 127.0.1.1) does not answer for it. Families are kept apart, as an
+   IPv6 listener takes no IPv4 (IPV6_V6ONLY, add_listener()). A second socket
+   over the wildcard is refused on Linux anyway. */
+static int listeners_cover_loopback(int family)
 {
 	int i;
-	unsigned long a;
 
 	for (i = 0; i < listener_count; i++) {
-		if (listeners[i].addr.ss_family != AF_INET) continue;	/* an IPv6 socket takes no IPv4 */
-		a = ntohl(((struct sockaddr_in *)&listeners[i].addr)->sin_addr.s_addr);
-		if ((a == INADDR_ANY) || (a == INADDR_LOOPBACK)) return 1;
+		if (listeners[i].addr.ss_family != family) continue;
+		if (family == AF_INET) {
+			unsigned long a = ntohl(((struct sockaddr_in *)&listeners[i].addr)->sin_addr.s_addr);
+
+			if ((a == INADDR_ANY) || (a == INADDR_LOOPBACK)) return 1;
+		}
+		else {
+			struct in6_addr *a6 = &((struct sockaddr_in6 *)&listeners[i].addr)->sin6_addr;
+
+			if (IN6_IS_ADDR_UNSPECIFIED(a6) || IN6_IS_ADDR_LOOPBACK(a6)) return 1;
+		}
 	}
 
 	return 0;
@@ -6951,13 +7051,34 @@ int main(int argc, char *argv[])
 	   uses must not move it. Best-effort, unlike an address that was actually
 	   asked for: failing to start over an extra we added ourselves would be
 	   the worse failure. Logged either way. */
-	if (want_loopback && !listeners_cover_loopback()) {
+	if (want_loopback && !listeners_cover_loopback(AF_INET)) {
 		struct sockaddr_storage lo;
 
 		text_sockaddr("127.0.0.1", &lo);
 		((struct sockaddr_in *)&lo)->sin_port = htons(listenport);
 		if (add_listener(&lo, listenq, 0) != 0)
 			errprintf("Continuing without a loopback listener; the client on this host must use a configured address\n");
+	}
+	/* And on ::1, for a local client that reaches the server by an IPv6
+	   name or address. A host with no IPv6 at all has no ::1 to add: say so
+	   quietly rather than as a failure -- the kernel refuses an AF_INET6
+	   socket, the way xymonnet treats an unsupported family (contest.c) --
+	   and warn only when IPv6 is there but ::1 could not be bound. */
+	if (want_loopback && !listeners_cover_loopback(AF_INET6)) {
+		int probe = socket(AF_INET6, SOCK_STREAM, 0);
+
+		if ((probe == -1) && ((errno == EAFNOSUPPORT) || (errno == EPROTONOSUPPORT))) {
+			dbgprintf("No IPv6 on this host; not adding a ::1 loopback listener\n");
+		}
+		else {
+			struct sockaddr_storage lo;
+
+			if (probe != -1) close(probe);
+			text_sockaddr("::1", &lo);
+			((struct sockaddr_in6 *)&lo)->sin6_port = htons(listenport);
+			if (add_listener(&lo, listenq, 0) != 0)
+				errprintf("Continuing without an IPv6 loopback listener (::1)\n");
+		}
 	}
 
 	if (listener_count == 0) {
@@ -7177,6 +7298,10 @@ int main(int argc, char *argv[])
 			check_purple_status();
 		}
 
+		/* Refusals held back since the last log line, once their minute is up */
+		refusal_flush(&refused_limit, now);
+		refusal_flush(&refused_idle, now);
+
 		if ((last_stats_time + statsinterval) <= now) {
 			char *buf;
 			xymond_hostlist_t *h;
@@ -7281,9 +7406,14 @@ int main(int argc, char *argv[])
 				 * could use -- but the connection timeouts still run, once
 				 * a second, or a silent connection would outlive its
 				 * IDLE_FIRSTBYTE on a server with no other traffic.
+				 *
+				 * A second of gettimer()'s clock, the one conn_cleanup()
+				 * compares the deadlines on: counted on the wall clock,
+				 * the check came up to a second after a deadline had
+				 * passed, and not at all while that clock stood still.
 				 */
 				static time_t lastcleanup = 0;
-				time_t tnow = getcurrenttime(NULL);
+				time_t tnow = gettimer();
 
 				if (tnow != lastcleanup) {
 					lastcleanup = tnow;
@@ -7453,17 +7583,13 @@ int main(int argc, char *argv[])
 
 				/* The connection limit: refused at the door, logged at most once a minute */
 				if (conncount >= maxconnections) {
-					static time_t lastlog = 0;
-					static int refused = 0;
 					char text[IP_ADDR_STRLEN];
 
-					refused++;
-					if (now >= lastlog + 60) {
-						errprintf("Refused %d connection(s) from %s: %d connections are open, the limit (XYMOND_MAXCONNECTIONS)\n",
-							  refused, sockaddr_text((struct sockaddr *)&addr, text, sizeof(text)), conncount);
-						lastlog = now;
-						refused = 0;
-					}
+					refused_limit.count++;
+					snprintf(refused_limit.detail, sizeof(refused_limit.detail),
+						 "from %s: %d connections are open, the limit (XYMOND_MAXCONNECTIONS)",
+						 sockaddr_text((struct sockaddr *)&addr, text, sizeof(text)), conncount);
+					refusal_flush(&refused_limit, now);
 					close(sock);
 					continue;
 				}
@@ -7471,18 +7597,13 @@ int main(int argc, char *argv[])
 				/* The cap on silent connections, for each connection taken */
 				idlemine = idle_from(connhead, (struct sockaddr *)&addr, &idleall);
 				if ((idleall >= IDLE_PRESSURE) && (idlemine >= IDLE_PER_SENDER)) {
-					static time_t lastlog = 0;
-					static int refused = 0;
 					char text[IP_ADDR_STRLEN];
 
-					/* Logged at most once a minute: the log must not become the next thing to flood */
-					refused++;
-					if (now >= lastlog + 60) {
-						errprintf("Refused %d connection(s) from %s: %d open connections have sent nothing yet, %d of them from it\n",
-							  refused, sockaddr_text((struct sockaddr *)&addr, text, sizeof(text)), idleall, idlemine);
-						lastlog = now;
-						refused = 0;
-					}
+					refused_idle.count++;
+					snprintf(refused_idle.detail, sizeof(refused_idle.detail),
+						 "from %s: %d open connections have sent nothing yet, %d of them from it",
+						 sockaddr_text((struct sockaddr *)&addr, text, sizeof(text)), idleall, idlemine);
+					refusal_flush(&refused_idle, now);
 					close(sock);
 					continue;
 				}

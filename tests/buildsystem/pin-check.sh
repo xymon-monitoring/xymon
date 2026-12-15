@@ -45,8 +45,12 @@ g() { git -C "$repo" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$
 
 mkdir -p "$repo/build" "$repo/src" "$repo/tests/unit"
 cp "$ROOT/build/pin-check.sh" "$repo/build/pin-check.sh"
-printf 'all:\n\t@:\n' >"$repo/Makefile"
+# The build is a no-op until two markers meet in src/proxy.c -- a stand-in for a
+# pair of changes that each compile alone and clash once merged. The failing line
+# names the file the way a compiler does, for build_or_recover to blame.
+printf 'all:\n\t@if grep -q TYPE_A src/proxy.c 2>/dev/null && grep -q TYPE_B src/proxy.c 2>/dev/null; then LC_ALL=C echo "src/proxy.c:2:1: error: TYPE_A and TYPE_B cannot both be present"; exit 1; fi\n' >"$repo/Makefile"
 printf 'broken\n' >"$repo/src/value"
+printf 'h1\nh2\nh3\nh4\nh5\n' >"$repo/src/proxy.c"
 printf '#!/bin/sh\ntest -f src/value\n' >"$repo/tests/unit/existing.sh"
 chmod +x "$repo/tests/unit/existing.sh"
 git init -q "$repo"
@@ -186,23 +190,79 @@ printf 'clash\n' >"$repo/src/value"; g add -A; g commit -q -m clash
 g checkout -q -b moved main
 printf 'moved\n' >"$repo/src/value"; g add -A; g commit -q -m moved
 g checkout -q main
+# Each as a pull request is fetched: refs/remotes/pr/N.
+n=0
+for b in m1 m2 clash moved; do
+	n=$((n + 1))
+	g update-ref "refs/remotes/pr/$n" "$b"
+done
 mkdir -p "$work/nohome"
 noid() { ( cd "$repo" && HOME=$work/nohome XDG_CONFIG_HOME=$work/nohome \
 	GIT_CONFIG_NOSYSTEM=1 sh build/pin-check.sh "$@" 2>&1 ); }
 
-got=$(noid --integrate main m1 m2 | tr '\n' ' ')
-assert_equal "m1 m2 " "$got" \
+got=$(noid --integrate main 1 2 | tr '\n' ' ') || true
+assert_equal "1 2 " "$got" \
 	"the integration merges succeed with no git identity configured"
 
-out=$(noid --integrate moved clash) && fail "a set of which nothing merges did not stop the run"
+out=$(noid --integrate moved 3) && fail "a set of which nothing merges did not stop the run"
 assert_contains "none of the 1 pull requests merges onto moved" "$out" \
 	"a set of which nothing merges stops the run"
 # What git said, in whatever language it speaks here (#628): the pull
 # request pin-check names, and the file git names, which no translation
 # changes -- not the word "CONFLICT", which a German git writes "KONFLIKT".
-assert_contains "clash: " "$out" \
+assert_contains "3: " "$out" \
 	"the stop names the pull request whose merge was refused"
 assert_contains "src/value" "$out" \
 	"the stop quotes what git said about the first refusal"
 
-pass "pinned, unguarded, adapted and control told apart; dependencies read and applied; integration merges need no identity"
+# A ref of the same short name left in the clone, refs/pr/1, an old snapshot
+# of another commit: git resolves "pr/1" to it before refs/remotes/pr/1. The
+# integration must merge the fetched head, which merges onto moved, and not
+# the snapshot, which does not.
+g update-ref refs/pr/1 clash
+got=$(noid --integrate moved 1 | tr '\n' ' ') || true
+assert_equal "1 " "$got" \
+	"a stale refs/pr/1 took the place of the fetched pull request in the integration"
+g update-ref -d refs/pr/1
+
+# A build break from two pull requests that merge cleanly but do not compile
+# together must not stop the sweep: build_or_recover drops the pair the failing
+# file points at and rebuilds without them, so the rest is still checked.
+
+# indep forks here, touching only src/indep -- never src/proxy.c.
+g checkout -q -b indep main
+printf 'x\n' >"$repo/src/indep"
+g add -A; g commit -q -m indep
+g update-ref refs/remotes/pr/12 indep
+
+# main then moves on in src/proxy.c. indep, forked before that, now differs there
+# though it never touched the file -- so a tip-to-tip blame would wrongly exclude
+# it, and only the merge-base diff keeps it.
+g checkout -q main
+{ echo h1; echo h2; echo h3; echo h4; echo h5; echo h6; } >"$repo/src/proxy.c"
+g add -A; g commit -q -m 'main moves proxy.c'
+
+# typea and typeb fork from the new main and edit src/proxy.c far enough apart to
+# merge; the Makefile fails once both markers are present.
+g checkout -q -b typea main
+{ echo h1; echo TYPE_A; echo h3; echo h4; echo h5; echo h6; } >"$repo/src/proxy.c"
+g add -A; g commit -q -m typea
+g checkout -q -b typeb main
+{ echo h1; echo h2; echo h3; echo TYPE_B; echo h5; echo h6; } >"$repo/src/proxy.c"
+g add -A; g commit -q -m typeb
+g checkout -q main
+g update-ref refs/remotes/pr/10 typea
+g update-ref refs/remotes/pr/11 typeb
+
+out=$(noid --integrate main 10 11 12)
+assert_contains "excluded 10" "$out" \
+	"a pull request in a non-building pair is excluded, not left to break the build"
+assert_contains "excluded 11" "$out" \
+	"both of the pair are excluded -- neither is picked as the correct one"
+assert_contains "proxy.c" "$out" \
+	"the exclusion names the file the build failed on"
+kept=$(printf '%s\n' "$out" | grep -v '^excluded' | tr '\n' ' ')
+assert_equal "12 " "$kept" \
+	"a pull request that only differs in proxy.c because main moved is kept, not blamed"
+
+pass "pinned, unguarded, adapted and control told apart; dependencies read and applied; integration merges need no identity, and merge the fetched heads whatever else the clone holds; a non-building pair is excluded and the rest still checked"

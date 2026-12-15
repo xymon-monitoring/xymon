@@ -231,8 +231,9 @@ void send_http_results(service_t *httptest, testedhost_t *host, testitem_t *firs
 			else {
 				snprintf(m1, sizeof(m1), "Connected, but got empty response (code: %d)", req->httpstatus);
 			}
-			addtobuffer(msgtext, m1);
-			req->errorcause = strdup(m1);
+			/* The server's own reason phrase: text, not markup */
+			addtobuffer(msgtext, htmlattrquoted(m1));
+			req->errorcause = strdup(htmlattrquoted(m1));
 		}
 		else {
 			addtobuffer(msgtext, "OK");
@@ -276,12 +277,16 @@ void send_http_results(service_t *httptest, testedhost_t *host, testitem_t *firs
 		for (t=firsttest; (t && (t->host == host)); t = t->next) {
 			SBUF_DEFINE(urlmsg);
 			http_data_t *req = (http_data_t *) t->privdata;
+			char *shownurl;
 
 			/* Skip the "data" reports */
 			if (t->senddata) continue;
 
-			SBUF_MALLOC(urlmsg, 1024 + strlen(req->url));
-			snprintf(urlmsg, urlmsg_buflen, "\n&%s %s - ", colorname(req->httpcolor), req->url);
+			/* Show the forced target address, if any, so several tests on one URL differ */
+			shownurl = urlwithforcedip(req->url, req->weburl.desturl);
+			SBUF_MALLOC(urlmsg, 1024 + strlen(shownurl));
+			snprintf(urlmsg, urlmsg_buflen, "\n&%s %s - ", colorname(req->httpcolor), shownurl);
+			xfree(shownurl);
 			addtostatus(urlmsg);
 
 			if (req->httpcolor == COL_GREEN) addtostatus("OK");
@@ -299,7 +304,7 @@ void send_http_results(service_t *httptest, testedhost_t *host, testitem_t *firs
 
 			if (req->headers) {
 				addtostatus("\n");
-				addtostatus(req->headers);
+				addtostatus(htmlattrquoted((char *)req->headers));
 			}
 			if (req->faileddeps) addtostatus(req->faileddeps);
 
@@ -362,7 +367,7 @@ void send_http_results(service_t *httptest, testedhost_t *host, testitem_t *firs
 
 		if (req->headers) {
 			addtostatus("\n");
-			addtostatus(req->headers);
+			addtostatus(htmlattrquoted((char *)req->headers));
 		}
 		if (req->faileddeps) addtostatus(req->faileddeps);
 
@@ -588,7 +593,7 @@ void send_content_results(service_t *httptest, testedhost_t *host,
 		addtostatus("\n");
 
 		if (headermatch && req->headers) {
-			addtostatus(req->headers);
+			addtostatus(htmlattrquoted((char *)req->headers));
 			addtostatus("\n");
 		}
 

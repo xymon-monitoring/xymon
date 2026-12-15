@@ -1,0 +1,15 @@
+localclient.cfg -- /run and the WSL2 header mount ignored on local clients
+--------------------------------------------------------------------------
+
+A standalone (LOCALCLIENT=yes) Linux host analyses its own report against
+localclient.cfg, not the server's analysis.cfg, so it never saw the
+CLASS=linux ignores added there. localclient.cfg now carries the same
+block: on new installs it ignores every mount under /run, except /run/shm
+and /run/media (removable disks) which stay monitored, and the read-only
+kernel-header image WSL2 mounts at /usr/src/linux-headers-<version>-
+microsoft-..., full by construction, which otherwise kept disk and inode
+red on every WSL local client.
+
+An upgrade never replaces an installed localclient.cfg: copy the
+CLASS=linux block from the shipped localclient.cfg into yours to get the
+same result. Those mounts are then no longer tracked.

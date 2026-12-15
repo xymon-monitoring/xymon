@@ -18,6 +18,9 @@ static char rcsid[] = "$Id$";
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <ctype.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
 #include <netdb.h>
 #include <sys/wait.h>
 #include <rpc/rpc.h>
@@ -286,10 +289,11 @@ service_t *add_service(char *name, int port, int namelen, int toolid)
  * its port.
  *
  * A section without one falls back to the host's /etc/services, and says so
- * each run. An upgrade keeps the sections already in protocols.cfg, and the
- * [smtps], [amqp] and [amqps] shipped before 4.3.31 had no port line: they
- * worked where /etc/services knew the name (Debian's does), and would stop
- * being tested if the fallback went. The warning names the section to fix.
+ * each run. An older protocols.cfg, or a section copied back from
+ * protocols.cfg.bak after an upgrade, may have none: the [smtps], [amqp] and
+ * [amqps] shipped before 4.3.31 had no port line. They worked where
+ * /etc/services knew the name (Debian's does), and would stop being tested if
+ * the fallback went. The warning names the section to fix.
  *
  * Only a section that exists: XYMONNETSVCS also lists names protocols.cfg has
  * no section for, and those get no port. A name with no port from either
@@ -605,13 +609,12 @@ void load_tests(void)
 							  xmh_item(hwalk, XMH_HOSTNAME), testspec);
 					}
 					else {
-						char *lineip = xmh_item(hwalk, XMH_IP);
-
 						s = httptest;
-						/* A line with an address serves its URL tests (#516): only a
-						   URL with no address of its own, on a 0.0.0.0 line or behind a
-						   proxy, has a name to resolve. */
-						if (!url.desturl->ip && (url.proxyurl || !lineip || (strcmp(lineip, "0.0.0.0") == 0)))
+						/* A line serves its URL tests (#516): one with an address
+						   connects there, a 0.0.0.0 line to its hostname, queued with
+						   the host unless --dns=ip. Only a URL behind a proxy has its
+						   own name to resolve. */
+						if (!url.desturl->ip && url.proxyurl)
 							add_url_to_dns_queue(testspec);
 					}
 
@@ -676,15 +679,16 @@ void load_tests(void)
 					 * name is a label rather than the name the service answers to.
 					 * The connection still goes to the host's own address, as the
 					 * bare service does. http/https and ldap/ldaps are handled
-					 * above; what reaches here must name a TLS service in
-					 * protocols.cfg -- imaps, smtps, pop3s and the rest -- and a
-					 * servername.
+					 * above; a known TLS service here -- imaps, smtps, pop3s and
+					 * the rest -- names a servername. A scheme that is not a
+					 * service at all is left to another test, not warned about.
 					 */
 					char *spec = strdup(testspec);
 					char *sep = strstr(spec, "://");
 					char *name, *p;
 					int specialport = 0;
 					xtreePos_t handle;
+					svcinfo_t *svc;
 
 					*sep = '\0';				/* spec is now the scheme */
 					name = sep + 3;
@@ -715,7 +719,17 @@ void load_tests(void)
 							  xmh_item(hwalk, XMH_HOSTNAME), spec);
 						s = NULL;
 					}
-					else if (!svc_uses_tls(find_tcp_service(spec))) {
+					else if ((svc = find_tcp_service(spec)) == NULL) {
+						/*
+						 * Not a service xymonnet knows -- a scheme like
+						 * "http6s://" that another test (an external one)
+						 * handles. Leave it to that test; before SNI reached
+						 * every TLS service this branch did not exist, so no
+						 * warning was logged for it.
+						 */
+						s = NULL;
+					}
+					else if (!svc_uses_tls(svc)) {
 						errprintf("Host %s: '%s://' is not a TLS service in protocols.cfg\n",
 							  xmh_item(hwalk, XMH_HOSTNAME), spec);
 						s = NULL;
@@ -1193,8 +1207,29 @@ void run_ntp_service(service_t *service)
 		for (t=service->items; (t); t = t->next) {
 			/* Skip hosts that do not resolve or are down */
 			if (!t->host->dnserror && !t->host->pingerror) {
-				t->open = (ntp_internal_probe(ip_to_test(t->host), t->srcip,
-							      0, t->banner, NULL) == 0);	/* 0 = probe's own retry budget */
+				char *ip = ip_to_test(t->host), *srcip = t->srcip;
+				char srctext[NI_MAXHOST];
+				struct sockaddr_storage src;
+
+				/*
+				 * A source of the other family than the target is not
+				 * used, the default is -- the --source-ip= default and a
+				 * test's own "@ADDRESS" alike, as for TCP tests. The probe
+				 * gets a source of the matching family as source_sockaddr()
+				 * read it, an IPv4-mapped one as IPv4, and a scope kept.
+				 */
+				if (srcip && source_sockaddr(srcip, &src)) {
+					if ((src.ss_family == AF_INET6) != (strchr(ip, ':') != NULL))
+						srcip = NULL;	/* the other family: use the default, as a TCP test does */
+					/* IPv4 with inet_ntop(): source_sockaddr() builds it
+					   without the sin_len some getnameinfo() check */
+					else if ((src.ss_family == AF_INET) ?
+						 (inet_ntop(AF_INET, &((struct sockaddr_in *)&src)->sin_addr, srctext, sizeof(srctext)) != NULL) :
+						 (getnameinfo((struct sockaddr *)&src, sizeof(struct sockaddr_in6),
+							      srctext, sizeof(srctext), NULL, 0, NI_NUMERICHOST) == 0))
+						srcip = srctext;
+				}
+				t->open = (ntp_internal_probe(ip, srcip, 0, t->banner, NULL) == 0);	/* 0 = probe's own retry budget */
 			}
 		}
 		return;
@@ -2030,13 +2065,14 @@ void send_results(service_t *service, int failgoesclear)
 				}
 			}
 			else {
-				addtostatus("\n"); addtostrstatus(t->banner); addtostatus("\n");
+				/* What the service sent: text, not markup, on the status page */
+				addtostatus("\n"); addtostatus(htmlattrquoted(STRBUF(t->banner))); addtostatus("\n");
 			}
 		}
 
 		if ((service == pingtest) && t->host->traceroute && (STRBUFLEN(t->host->traceroute) > 0)) {
 			addtostatus("Traceroute results:\n");
-			addtostrstatus(t->host->traceroute);
+			addtostatus(htmlattrquoted(STRBUF(t->host->traceroute)));
 			addtostatus("\n");
 		}
 
@@ -2117,7 +2153,7 @@ void send_rpcinfo_results(service_t *service, int failgoesclear)
 					snprintf(msgline, sizeof(msgline), "&%s Unknown RPC service %s\n",
 						colorname(COL_RED), rpcsvc);
 				}
-				strncat(msgbuf, msgline, (MSGBUFSIZE - strlen(msgbuf)));
+				strncat(msgbuf, msgline, (MSGBUFSIZE - strlen(msgbuf) - 1));
 
 				rpcsvc = strtok(NULL, ",");
 			}
@@ -2140,7 +2176,7 @@ void send_rpcinfo_results(service_t *service, int failgoesclear)
 		if (t->open) {
 			if (STRBUFLEN(t->banner)) {
 				addtostatus("\n\n");
-				addtostrstatus(t->banner);
+				addtostatus(htmlattrquoted(STRBUF(t->banner)));
 			}
 			else {
 				snprintf(msgline, sizeof(msgline), "\n\nNo output from rpcinfo -p %s\n", t->host->ip);
@@ -2149,7 +2185,7 @@ void send_rpcinfo_results(service_t *service, int failgoesclear)
 		}
 		else {
 			addtostatus("\n\nCould not connect to the portmapper service\n");
-			if (STRBUFLEN(t->banner)) addtostrstatus(t->banner);
+			if (STRBUFLEN(t->banner)) addtostatus(htmlattrquoted(STRBUF(t->banner)));
 		}
 		finish_status();
 	}
@@ -2180,9 +2216,21 @@ void send_sslcert_status(testedhost_t *host)
 				int sslcolor = COL_GREEN;
 				int ciphercolor = COL_GREEN;
 				int keycolor = COL_GREEN;
+				char *certowner_forced = NULL;
 
-				if (s == httptest) certowner = ((http_data_t *)t->privdata)->url;
+				if (s == httptest) {
+					http_data_t *req = (http_data_t *)t->privdata;
+					/* Show the forced target address, if any, so dual-stack tests on one URL differ */
+					certowner = certowner_forced = urlwithforcedip(req->url, req->weburl.desturl);
+				}
 				else if (s == ldaptest) certowner = t->testspec;
+				/*
+				 * A "scheme://name" test is labelled as written, the way an https
+				 * test is labelled by its URL: two such tests of one service on a
+				 * host name different certificates, and the service name alone
+				 * would not say which line is which.
+				 */
+				else certowner = (t->tlsservername ? t->testspec : s->testname);
 
 				if (t->certexpires < (now+host->sslwarndays*86400)) sslcolor = COL_YELLOW;
 				if (t->certexpires < (now+host->sslalarmdays*86400)) sslcolor = COL_RED;
@@ -2236,7 +2284,10 @@ void send_sslcert_status(testedhost_t *host)
 				}
 				addtobuffer(sslmsg, "\n");
 
-				addtobuffer(sslmsg, t->certinfo);
+				/* The subject and issuer are what the certificate holds */
+				addtobuffer(sslmsg, htmlattrquoted(t->certinfo));
+
+				if (certowner_forced) xfree(certowner_forced);
 			}
 		}
 	}
@@ -2370,9 +2421,9 @@ int main(int argc, char *argv[])
 		}
 		else if (argnmatch(argv[argi], "--source-ip=")) {
 			char *p = strchr(argv[argi], '=');
-			struct in_addr aa;
+			struct sockaddr_storage aa;
 			p++;
-			if (inet_aton(p, &aa))
+			if (source_sockaddr(p, &aa))
 				defaultsourceip = strdup(p);
 			else
 				errprintf("Invalid source ip address '%s'\n", argv[argi]);

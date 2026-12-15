@@ -325,7 +325,24 @@ df_sentinel()
 	fi
 	wait "$_pid"; _rc=$?
 	rm -f "$_pidf"
-	if [ "$_rc" -ne 0 ]; then rm -f "$_probe"; return 124; fi
+	# A df that failed is unavailable, whatever it printed. The exception is a
+	# tag ending in "-named": that caller named local mount points, where a df
+	# that could not read one of them still answered for the others. Not one
+	# ended by a signal, nor one whose output does not end with its line: a df
+	# that could not write, on a full $XYMONTMP, exits non-zero as well, and
+	# what it left is cut short. By the tag, not a variable: nothing in the
+	# client's environment can turn it on for the remote set, where a row left
+	# out reads as a healthy filesystem.
+	if [ "$_rc" -ne 0 ]; then
+		case "$_tag" in
+			*-named)
+				if [ "$_rc" -ge 128 ] || [ ! -s "$_probe" ] || [ -n "$(tail -c 1 "$_probe")" ]; then
+					rm -f "$_probe"; return 124
+				fi
+				;;
+			*) rm -f "$_probe"; return 124 ;;
+		esac
+	fi
 	sed -e '1d' "$_probe"; rm -f "$_probe"
 	return 0
 }
@@ -451,7 +468,15 @@ else
 	echo "xymonclient-darwin: no filesystems survived the mount filter; check XYMONCLIENT_FS_* settings" >&2
 	_out=""
 fi
-emit_df disk Disk
+# Nothing survived the filter and mount(8) does list filesystems: the settings
+# left every one out. That is a choice, not a df that failed, and the report
+# says so in the words of the AIX client. A mount list that cannot be read
+# keeps the failure marker.
+if [ -z "$FILESYSTEMS" ] && [ -z "$FILESYSTEMS_REMOTE" ] && [ -n "`mount 2>/dev/null`" ]; then
+	echo "Disk report collection failed: every filesystem excluded by the XYMONCLIENT_FS_* settings"
+else
+	emit_df disk Disk
+fi
 
 echo "[inode]"
 # Empty list here is legitimate (all-APFS Mac: nothing inode-limited exists),
@@ -471,9 +496,10 @@ if [ -n "$FILESYSTEMS_INODE" ] || [ -n "$FILESYSTEMS_INODE_REMOTE" ]; then
 	   df -P -i / | head -1
 	 fi
 	 fs_guarded inode "-P -i" "$FILESYSTEMS_INODE_REMOTE") | awk '
-NR<2{printf "%-20s %10s %10s %10s %10s %s\n", $1, "itotal", $6, $7, $8, $9}
-(NR>=2 && $6 == "-") {printf "%-20s %10s %10s %10s %10s %s\n", $1, "-", "-", "-", $8, $9}
-(NR>=2 && $6 != "-" && $6>0) {printf "%-20s %10d %10d %10d %10s %s\n", $1, $6+$7, $6, $7, $8, $9}' )
+# Send df -P -i as it prints; the server reads iused/ifree/%iused/Mounted by
+# name and reshapes. Keep the no-limit marker rows (iused "-") and drop rows
+# whose iused (field 6) is zero or negative -- they cannot run out of inodes.
+NR<2 || $6 == "-" || $6 > 0' )
 	emit_df inode Inode
 fi
 

@@ -26,7 +26,7 @@ set -euo pipefail
 ROOT=$(find_root)
 require_c_buildenv "$ROOT"
 work=$(mktempdir)
-build_xymon_libs "$ROOT" "$work/libbuild.log" libxymoncomm.a
+build_xymon_libs "$ROOT" "$work/libbuild.log" libxymonclient.a libxymonclientcomm.a
 
 cat >"$work/harness.c" <<'HARNESS'
 #include <stdio.h>
@@ -150,7 +150,7 @@ int main(void)
 HARNESS
 # shellcheck disable=SC2046  # the flag lists are meant to split
 "$CC" $(xymon_cflags "$ROOT") -o "$work/harness" "$work/harness.c" \
-	"$(xymon_lib "$ROOT" libxymoncomm.a)" $(xymon_ldflags "$ROOT") 2>"$work/cc.log" \
+	"$(xymon_lib "$ROOT" libxymonclientcomm.a)" "$(xymon_lib "$ROOT" libxymonclient.a)" $(xymon_ldflags "$ROOT") 2>"$work/cc.log" \
 	|| fail "the harness does not compile: $(cat "$work/cc.log")"
 out=$("$work/harness" 2>&1) || fail "$out"
 

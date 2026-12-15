@@ -39,14 +39,14 @@ XYMONCLIENTRUNDIRSUB = $(XYMONCLIENTRUNDIR)
 endif
 
 xymonclient.cfg: xymonclient.cfg.DIST
-	cat xymonclient.cfg.DIST | sed -e 's!@XYMONHOSTIP@!$(XYMONHOSTIP)!g' | sed -e 's!@XYMONHOME@!$(XYMONHOME)!g' | sed -e 's!@XYMONCLIENTRUNDIR@!$(XYMONCLIENTRUNDIRSUB)!g' >xymonclient.cfg
+	XYMONHOSTIP='$(XYMONHOSTIP)' XYMONHOME='$(XYMONHOME)' XYMONCLIENTRUNDIR='$(XYMONCLIENTRUNDIRSUB)' ../build/subst.sh XYMONHOSTIP XYMONHOME XYMONCLIENTRUNDIR <xymonclient.cfg.DIST >xymonclient.cfg
 	../build/bb-commands.sh >>xymonclient.cfg
 
 clientlaunch.cfg: clientlaunch.cfg.DIST
 ifeq ($(LOCALCLIENT),yes)
-	cat clientlaunch.cfg.DIST | sed -e 's!@CLIENTFLAGS@!--local!g' | sed -e 's!@XYMONHOME@!$(XYMONHOME)!g' >clientlaunch.cfg
+	CLIENTFLAGS='--local' XYMONHOME='$(XYMONHOME)' ../build/subst.sh CLIENTFLAGS XYMONHOME <clientlaunch.cfg.DIST >clientlaunch.cfg
 else
-	cat clientlaunch.cfg.DIST | sed -e 's!@CLIENTFLAGS@!!g' | sed -e 's!@XYMONHOME@!$(XYMONHOME)!g' >clientlaunch.cfg
+	CLIENTFLAGS='' XYMONHOME='$(XYMONHOME)' ../build/subst.sh CLIENTFLAGS XYMONHOME <clientlaunch.cfg.DIST >clientlaunch.cfg
 endif
 
 logfetch: logfetch.c $(XYMONCLIENTLIB)
@@ -73,37 +73,59 @@ openbsd-meminfo: openbsd-meminfo.c
 netbsd-meminfo: netbsd-meminfo.c
 	$(CC) $(LDFLAGS) -o $@ netbsd-meminfo.c
 
-install:
-	if test ! -d $(INSTALLROOT)$(XYMONHOME)       ; then mkdir -p $(INSTALLROOT)$(XYMONHOME)       ; chmod 755 $(INSTALLROOT)$(XYMONHOME)      ; fi
-	if test ! -d $(INSTALLROOT)$(XYMONHOME)/bin   ; then mkdir -p $(INSTALLROOT)$(XYMONHOME)/bin   ; chmod 755 $(INSTALLROOT)$(XYMONHOME)/bin  ; fi
-	if test ! -d $(INSTALLROOT)$(XYMONHOME)/etc   ; then mkdir -p $(INSTALLROOT)$(XYMONHOME)/etc   ; chmod 755 $(INSTALLROOT)$(XYMONHOME)/etc  ; fi
-	if test ! -d $(INSTALLROOT)$(XYMONHOME)/tmp   ; then mkdir -p $(INSTALLROOT)$(XYMONHOME)/tmp   ; chmod 755 $(INSTALLROOT)$(XYMONHOME)/tmp  ; fi
-	if test ! -d $(INSTALLROOT)$(XYMONHOME)/logs  ; then mkdir -p $(INSTALLROOT)$(XYMONHOME)/logs  ; chmod 755 $(INSTALLROOT)$(XYMONHOME)/logs ; fi
-	if test ! -d $(INSTALLROOT)$(XYMONHOME)/ext   ; then mkdir -p $(INSTALLROOT)$(XYMONHOME)/ext   ; chmod 755 $(INSTALLROOT)$(XYMONHOME)/ext  ; fi
-	if test ! -d $(INSTALLROOT)$(XYMONHOME)/local ; then mkdir -p $(INSTALLROOT)$(XYMONHOME)/local ; chmod 755 $(INSTALLROOT)$(XYMONHOME)/local; fi
-	if test ! -f $(INSTALLROOT)$(XYMONHOME)/etc/localclient.cfg ; then cp localclient.cfg $(INSTALLROOT)$(XYMONHOME)/etc/ ; chmod 644 $(INSTALLROOT)$(XYMONHOME)/etc/localclient.cfg; fi
-	if test ! -f $(INSTALLROOT)$(XYMONHOME)/local/README; then cp README-local $(INSTALLROOT)$(XYMONHOME)/local/README ; chmod 644 $(INSTALLROOT)$(XYMONHOME)/local/README; fi
-	chmod 755 runclient.sh $(PROGRAMS) xymonclient*.sh $(COMMONTOOLS) $(EXTRATOOLS)
-	cp -fp runclient.sh $(INSTALLROOT)$(XYMONHOME)
-	cp -fp $(PROGRAMS) xymonclient*.sh $(COMMONTOOLS) $(EXTRATOOLS) $(INSTALLROOT)$(XYMONHOME)/bin/
-
-	../build/merge-sects clientlaunch.cfg $(INSTALLROOT)$(XYMONHOME)/etc/clientlaunch.cfg
-	../build/merge-lines xymonclient.cfg $(INSTALLROOT)$(XYMONHOME)/etc/xymonclient.cfg
-	chmod 644 $(INSTALLROOT)$(XYMONHOME)/etc/clientlaunch.cfg $(INSTALLROOT)$(XYMONHOME)/etc/xymonclient.cfg
-
-ifndef PKGBUILD
-	chown -R $(XYMONUSER) $(INSTALLROOT)$(XYMONHOME)
-	chgrp -R `$(IDTOOL) -g $(XYMONUSER)` $(INSTALLROOT)$(XYMONHOME)
-	chmod 755 $(INSTALLROOT)$(XYMONHOME)
+# Set by build/Makefile.rules; defaulted here so that running this
+# makefile directly behaves as it always did.
+ifndef INSTALLCLIENTETCDIR
+INSTALLCLIENTETCDIR = $(XYMONHOME)/etc
 endif
+ifndef INSTALLCLIENTBINDIR
+INSTALLCLIENTBINDIR = $(XYMONHOME)/bin
+endif
+ifndef INSTALLCLIENTTMPDIR
+INSTALLCLIENTTMPDIR = $(XYMONHOME)/tmp
+endif
+ifndef INSTALLCLIENTLOGDIR
+INSTALLCLIENTLOGDIR = $(XYMONHOME)/logs
+endif
+
+# install-safe places every file and directory without following a symlink at
+# the destination name, owning and moding each as it goes (-o/-g below), so the
+# tree is Xymon-owned at creation: no recursive chown pass, and nothing the
+# unprivileged user left in the install directory is followed.
+INSTALLSAFE = ../build/install-safe
+ifndef PKGBUILD
+ISOWN = -o $(XYMONUSER) -g `$(IDTOOL) -g $(XYMONUSER)`
+endif
+
+install:
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(XYMONHOME)
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(INSTALLCLIENTBINDIR)
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(INSTALLCLIENTETCDIR)
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(INSTALLCLIENTTMPDIR)
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(INSTALLCLIENTLOGDIR)
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(XYMONHOME)/ext
+	$(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(XYMONHOME)/local
+	# The drop-in directories clientlaunch.cfg and xymonclient.cfg include,
+	# made here as xymond/Makefile makes the server's own.
+	for d in clientlaunch.d xymonclient.d; do $(INSTALLSAFE) mkdir -m 755 $(ISOWN) $(INSTALLROOT)$(INSTALLCLIENTETCDIR)/$$d || exit 1; done
+	if test ! -f $(INSTALLROOT)$(INSTALLCLIENTETCDIR)/localclient.cfg ; then $(INSTALLSAFE) copy -m 644 $(ISOWN) localclient.cfg $(INSTALLROOT)$(INSTALLCLIENTETCDIR)/localclient.cfg; fi
+	if test ! -f $(INSTALLROOT)$(XYMONHOME)/local/README; then $(INSTALLSAFE) copy -m 644 $(ISOWN) README-local $(INSTALLROOT)$(XYMONHOME)/local/README; fi
+	$(INSTALLSAFE) copy -m 755 $(ISOWN) runclient.sh $(INSTALLROOT)$(XYMONHOME)/runclient.sh
+	for f in $(PROGRAMS) xymonclient*.sh $(COMMONTOOLS) $(EXTRATOOLS); do $(INSTALLSAFE) copy -m 755 $(ISOWN) $$f $(INSTALLROOT)$(INSTALLCLIENTBINDIR)/$$f || exit 1; done
+
+	# The client .cfg are installed over the old copy on every upgrade;
+	# customisation lives in clientlaunch.d / xymonclient.d. NOTE: this resets
+	# XYMSRV in xymonclient.cfg to its default (the old copy is kept as .bak) --
+	# an existing client must carry its server address in xymonclient.d/. See
+	# releasenotes.d.
+	for f in clientlaunch.cfg xymonclient.cfg; do \
+		d="$(INSTALLROOT)$(INSTALLCLIENTETCDIR)/$$f"; \
+		if [ -f "$$d" ] && [ ! -L "$$d" ]; then $(INSTALLSAFE) copy -m 600 "$$d" "$$d.bak" || exit 1; fi; \
+		$(INSTALLSAFE) copy -m 644 $(ISOWN) $$f "$$d" || exit 1; \
+	done
 
 install-localclient:
-	chmod 755 xymond_client
-	cp -fp xymond_client $(INSTALLROOT)$(XYMONHOME)/bin/
-ifndef PKGBUILD
-	chown $(XYMONUSER) $(INSTALLROOT)$(XYMONHOME)/bin/xymond_client
-	chgrp `$(IDTOOL) -g $(XYMONUSER)` $(INSTALLROOT)$(XYMONHOME)/bin/xymond_client
-endif
+	$(INSTALLSAFE) copy -m 755 $(ISOWN) xymond_client $(INSTALLROOT)$(INSTALLCLIENTBINDIR)/xymond_client
 
 clean:
 	rm -f $(PROGRAMS) $(COMMONTOOLS) xymond_client xymonclient.cfg clientlaunch.cfg $(EXTRATOOLS) *~
