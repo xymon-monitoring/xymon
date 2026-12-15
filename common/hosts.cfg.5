@@ -709,7 +709,9 @@ entry of your own with "start tls" or "options ssl" \- sends the hostname.
 To send another name, write \fIservice\fB://\fIname\fR, with
 \fB:\fIport\fR after the name to change the port. Write an IPv6 address in
 brackets: \fBimaps://[2001:db8::10]:993\fR. An ldaps:// URL is an LDAP
-query: it sends no name and reports no "sslcert".
+query: the LDAP library connects to the host in the URL and, with OpenLDAP
+2.5, sends that name after STARTTLS (none for an address). It reports no
+"sslcert".
 
 \fBAn address instead of a name.\fR When the name is an IP address,
 written in full (192.0.2.20, not 127.1), no name is sent and the
@@ -1503,9 +1505,9 @@ as that may cause premature ending of the headers sent.
 .SH LDAP (DIRECTORY SERVER) TESTS
 .IP "\fBldap\fR"
 .IP "\fBldaps\fR"
-Simple check for an LDAP service. This check merely looks for
-any service running on the ldap/ldaps service port, but does
-not perform any actual LDAP transaction.
+Checks that the LDAP port accepts a connection, without an LDAP query.
+\fBldaps\fR also starts TLS, sends the hostname, and reports the
+certificate in "sslcert".
 
 .IP "\fBldap://hostport/dn[?attrs[?scope[?filter[?exts]]]]\fR"
 Check for an LDAP service by performing an LDAP request. This

@@ -767,8 +767,10 @@ https://mail.example.org=192.0.2.20/
     ssl&quot; - sends the hostname. To send another name, write
     <i>service</i><b>://</b><i>name</i>, with <b>:</b><i>port</i> after the name
     to change the port. Write an IPv6 address in brackets:
-    <b>imaps://[2001:db8::10]:993</b>. An ldaps:// URL is an LDAP query: it
-    sends no name and reports no &quot;sslcert&quot;.</p>
+    <b>imaps://[2001:db8::10]:993</b>. An ldaps:// URL is an LDAP query: the
+    LDAP library connects to the host in the URL and, with OpenLDAP 2.5, sends
+    that name after STARTTLS (none for an address). It reports no
+    &quot;sslcert&quot;.</p>
 <p class="Pp"><b>An address instead of a name.</b> When the name is an IP
     address, written in full (192.0.2.20, not 127.1), no name is sent and the
     certificate's name is not checked; its expiry and strength still are. This
@@ -1574,9 +1576,9 @@ https://mail.example.org=192.0.2.20/
   <dt id="ldap"><a class="permalink" href="#ldap"><b>ldap</b></a></dt>
   <dd></dd>
   <dt id="ldaps"><a class="permalink" href="#ldaps"><b>ldaps</b></a></dt>
-  <dd>Simple check for an LDAP service. This check merely looks for any service
-      running on the ldap/ldaps service port, but does not perform any actual
-      LDAP transaction.
+  <dd>Checks that the LDAP port accepts a connection, without an LDAP query.
+      <b>ldaps</b> also starts TLS, sends the hostname, and reports the
+      certificate in &quot;sslcert&quot;.
     <p class="Pp"></p>
   </dd>
   <dt id="ldap://hostport/dn[?attrs[?scope[?filter[?exts"><a class="permalink" href="#ldap://hostport/dn[?attrs[?scope[?filter[?exts"><b>ldap://hostport/dn[?attrs[?scope[?filter[?exts]]]]</b></a></dt>
