@@ -16,7 +16,9 @@
 # assert the client reached LOGOUT over TLS -- i.e. the handshake completed.
 #
 #   - imaps://good.example.com, long-lived cert: covers the name and is not
-#     expiring, sslcert green;
+#     expiring, sslcert green, and the certificate is labelled with the test
+#     as written ("SSL certificate for imaps://good.example.com:PORT"), as an
+#     https certificate is with its URL -- not with the bare service name;
 #   - imaps://wrong.example.com, same cert: "does NOT cover", sslcert red;
 #   - imaps://good.example.com, cert expiring in 3 days (< sslalarmdays=7): the
 #     name still covers, but "expires in ... days" turns sslcert red;
@@ -105,7 +107,8 @@ run() {
 }
 
 # name and expiry both pass
-run good.example.com  "$work/good" green "Certificate covers 'good.example.com'"
+run good.example.com  "$work/good" green "Certificate covers 'good.example.com'" \
+	"SSL certificate for imaps://good.example.com:" "!SSL certificate for imaps "
 # name fails
 run wrong.example.com "$work/good" red  "Certificate does NOT cover 'wrong.example.com'"
 # name passes, expiry fails
@@ -113,4 +116,4 @@ run good.example.com  "$work/soon" red  "Certificate covers 'good.example.com'"
 # an address sends no SNI: the name check is skipped, only expiry is scored
 run 0.0.0.0           "$work/good" green "!Certificate covers" "!Certificate does NOT cover"
 
-pass "imaps completes the handshake and scores sslcert on the SNI name and the expiry, and an address skips the name check"
+pass "imaps completes the handshake and scores sslcert on the SNI name and the expiry, labelled with the test as written, and an address skips the name check"
