@@ -608,13 +608,12 @@ void load_tests(void)
 							  xmh_item(hwalk, XMH_HOSTNAME), testspec);
 					}
 					else {
-						char *lineip = xmh_item(hwalk, XMH_IP);
-
 						s = httptest;
-						/* A line with an address serves its URL tests (#516): only a
-						   URL with no address of its own, on a 0.0.0.0 line or behind a
-						   proxy, has a name to resolve. */
-						if (!url.desturl->ip && (url.proxyurl || !lineip || (strcmp(lineip, "0.0.0.0") == 0)))
+						/* A line serves its URL tests (#516): one with an address
+						   connects there, a 0.0.0.0 line to its hostname, queued with
+						   the host unless --dns=ip. Only a URL behind a proxy has its
+						   own name to resolve. */
+						if (!url.desturl->ip && url.proxyurl)
 							add_url_to_dns_queue(testspec);
 					}
 

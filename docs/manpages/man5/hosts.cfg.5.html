@@ -1309,9 +1309,10 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
   <dd>On a line with an IP-address, xymonnet runs the line's http and https
       tests against that address, and still asks for the website named in the
       URL: the hostname goes in the request's &quot;Host:&quot; header, so
-      virtual hosts are tested as they are served. On a 0.0.0.0 line the
-      hostname in the URL is looked up instead. A URL sent through a proxy
-      connects to the proxy.
+      virtual hosts are tested as they are served. On a 0.0.0.0 line the line's
+      hostname is looked up and tested, and the URL's name still goes in the
+      &quot;Host:&quot; header. A URL sent through a proxy connects to the
+      proxy.
     <p class="Pp">The IP-address to connect to can also be given for one URL, by
         specifying it as:</p>
     <p class="Pp">	http://www.sample.com=1.2.3.4/index.html</p>

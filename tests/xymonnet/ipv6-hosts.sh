@@ -18,8 +18,7 @@
 # TCP test connects to a listener on ::1 -- where ::1 cannot be bound, that
 # last part is reported as not checked. A 0.0.0.0 host whose name has only an
 # IPv6 address is resolved to it and tested there; xymonnet used to look up
-# IPv4 addresses only. And a URL whose host is an IPv4 short form (127.1) is
-# taken as an address, as inet_aton() took it, not looked up as a name.
+# IPv4 addresses only.
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -85,14 +84,6 @@ assert_contains "Host nullhost: \"::\" is not supported as an address" "$grepout
 out=$(run)
 assert_contains "v6far.conn green" "$out" "the IPv6 host's ping result was not read"
 assert_contains "v4host.conn green" "$out" "the IPv4 host's ping result is no longer read"
-
-# --- a URL host that is an IPv4 short form -----------------------------------
-# An address, not a name to look up: c-ares does not read short forms
-printf '0.0.0.0\tlocalhost\t# http://127.1:1/\n' >"$work/home/etc/hosts.cfg"
-out=$(run --debug)
-assert_contains "Adding tcp test IP=127.1, port=1" "$out" "the URL host 127.1 was not tested"
-assert_not_contains "DNS lookup failed for 127.1" "$out" "the URL host 127.1 was looked up as a name"
-assert_not_contains "DNS error" "$out" "the URL host 127.1 gave a DNS error"
 
 # --- the system resolver (--no-ares) -----------------------------------------
 # A name that resolves and one that does not, through getaddrinfo(): each

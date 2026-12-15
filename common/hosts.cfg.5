@@ -1234,8 +1234,9 @@ On a line with an IP-address, xymonnet runs the line's http and https
 tests against that address, and still asks for the website named in the
 URL: the hostname goes in the request's "Host:" header, so virtual hosts
 are tested as they are served. On a 0.0.0.0 line
-the hostname in the URL is looked up instead. A URL sent through a proxy
-connects to the proxy.
+the line's hostname is looked up and tested, and the URL's name still
+goes in the "Host:" header. A URL sent through a proxy connects to the
+proxy.
 
 The IP-address to connect to can also be given for one URL, by
 specifying it as:
