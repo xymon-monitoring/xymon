@@ -82,3 +82,41 @@ long long sysctl_value(char *s, const char *name)
 	}
 	return -1;
 }
+
+/* A vmstat table (Solaris, AIX): the value in the column whose
+   heading is NAME, on the last row of numbers. The heading row is the last
+   one, before that row, where NAME stands as a word of its own and the first
+   word is not a number; the row must have as many words as the heading.
+   Only a whole, non-negative number is returned. */
+long long vmstat_column(char *s, const char *name)
+{
+	size_t l = strlen(name);
+	int col = -1, ncols = 0;
+	long long result = -1;
+	char *ln;
+
+	for (ln = s; ln && *ln; ln = strchr(ln, '\n'), ln = (ln ? ln+1 : NULL)) {
+		char *w = ln + strspn(ln, " \t");
+		int n = 0, at = -1, numeric = ((*w >= '0') && (*w <= '9'));
+		long long v = -1;
+
+		while (*w && (*w != '\n') && (*w != '\r')) {
+			size_t wl = strcspn(w, " \t\r\n");
+
+			if (!numeric && (wl == l) && (strncmp(w, name, l) == 0)) at = n;
+			if (numeric && (n == col)) {
+				char *p = w;
+
+				v = line_number(&p);
+				if (p != w + wl) v = -1;
+			}
+			n++;
+			w += wl;
+			w += strspn(w, " \t");
+		}
+
+		if (at >= 0) { col = at; ncols = n; }
+		else if (numeric && (col >= 0)) result = ((n == ncols) ? v : -1);
+	}
+	return result;
+}
