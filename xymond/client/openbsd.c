@@ -78,9 +78,9 @@ void handle_openbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	/*
 	 * Memory from the tools' own output (#1066): [vmstat-s] is "vmstat -s",
-	 * [sysctl] is "sysctl hw.physmem". Preferred over [meminfo], the output of
-	 * the openbsd-meminfo helper, which a client keeps sending for older
-	 * servers; back to [meminfo] when a figure is missing or impossible.
+	 * [sysctl] is "sysctl hw.physmem". [meminfo] is what a client sent before,
+	 * the output of its openbsd-meminfo helper; it is read when those two are
+	 * missing, or give a figure that is impossible.
 	 * hw.physmem, not "pages managed": that leaves out what the kernel keeps
 	 * for itself.
 	 */

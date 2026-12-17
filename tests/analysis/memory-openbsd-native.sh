@@ -4,11 +4,11 @@
 # tests/analysis/memory-openbsd-native.sh
 #
 # The OpenBSD backend takes memory from the tools' own output (#1066): the
-# client sends "vmstat -s" in [vmstat-s] and "sysctl hw.physmem" in [sysctl],
-# next to [meminfo], the output of the openbsd-meminfo helper, which it keeps
-# for older servers. The helper reads physmem into 32 bits, so above 4 GiB its
-# Total: wraps (6127 MB shows as 2031) and the used figure goes negative; the
-# sysctl command prints the whole value.
+# client sends "vmstat -s" in [vmstat-s] and "sysctl hw.physmem" in [sysctl].
+# A client before it sent [meminfo], the output of its openbsd-meminfo helper,
+# which read physmem into 32 bits, so above 4 GiB its Total: wrapped (6127 MB
+# showed as 2031) and the used figure went negative; the server still reads
+# [meminfo] from such a client. The sysctl command prints the whole value.
 #
 #   Total          hw.physmem, in MB
 #   Real/Physical  Total less "pages free" times "bytes per page"
