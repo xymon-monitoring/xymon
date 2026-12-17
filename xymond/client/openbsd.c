@@ -31,8 +31,11 @@ void handle_openbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *ifstatstr;
 	char *portsstr;
 	char *vmstatstr;
+	char *vmstatsstr;
+	char *sysctlstr;
 
 	char *p;
+	int memdone = 0;
 	char fromline[1024];
 
 	snprintf(fromline, sizeof(fromline), "\nStatus message received from %s\n", sender);
@@ -54,6 +57,8 @@ void handle_openbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	ifstatstr = getdata("ifstat");
 	portsstr = getdata("ports");
 	vmstatstr = getdata("vmstat");
+	vmstatsstr = getdata("vmstat-s");
+	sysctlstr = getdata("sysctl");
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
@@ -71,7 +76,38 @@ void handle_openbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
 
-	if (meminfostr) {
+	/*
+	 * Memory from the tools' own output (#1066): [vmstat-s] is "vmstat -s",
+	 * [sysctl] is "sysctl hw.physmem". Preferred over [meminfo], the output of
+	 * the openbsd-meminfo helper, which a client keeps sending for older
+	 * servers; back to [meminfo] when a figure is missing or impossible.
+	 * hw.physmem, not "pages managed": that leaves out what the kernel keeps
+	 * for itself.
+	 */
+	if (vmstatsstr) {
+		long long pagesize = vmstat_s_value(vmstatsstr, "bytes per page");
+		long long pagesfree = vmstat_s_value(vmstatsstr, "pages free");
+		long long swappages = vmstat_s_value(vmstatsstr, "swap pages");
+		long long swapinuse = vmstat_s_value(vmstatsstr, "swap pages in use");
+		long long physmem = (sysctlstr ? sysctl_value(sysctlstr, "hw.physmem") : -1);
+
+		/* Only figures that can be true: no more free pages than physical
+		   memory holds, no more swap in use than there is; that also keeps
+		   every product below in range. */
+		if ((pagesize > 0) && (physmem > 0) && (pagesfree >= 0) && (swappages >= 0) && (swapinuse >= 0) &&
+		    (pagesfree <= physmem / pagesize) && (swappages <= LLONG_MAX / pagesize) && (swapinuse <= swappages)) {
+			long long mb = 1024*1024;
+			long long total = physmem / mb;
+
+			unix_memory_report(hostname, clienttype, os, hinfo, fromline, timestr,
+				   total, total - (pagesfree * pagesize) / mb,
+				   -1, -1,
+				   (swappages * pagesize) / mb, (swapinuse * pagesize) / mb);
+			memdone = 1;
+		}
+	}
+
+	if (!memdone && meminfostr) {
 		unsigned long memphystotal, memphysfree, memphysused;
 		unsigned long memswaptotal, memswapfree, memswapused;
 		int found = 0;
