@@ -31,8 +31,11 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *ifstatstr;
 	char *portsstr;
 	char *vmstatstr;
+	char *vmstatsstr;
+	char *sysctlstr;
 
 	char *p;
+	int memdone = 0;
 
 	char fromline[1024];
 
@@ -55,6 +58,8 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	ifstatstr = getdata("ifstat");
 	portsstr = getdata("ports");
 	vmstatstr = getdata("vmstat");
+	vmstatsstr = getdata("vmstat-s");
+	sysctlstr = getdata("sysctl");
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
@@ -75,7 +80,50 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
 
-	if (meminfostr) {
+	/*
+	 * Memory from the tools' own output (#1066): [vmstat-s] is "vmstat -s",
+	 * [sysctl] is "sysctl hw.physmem64". Preferred over [meminfo], the output
+	 * of the netbsd-meminfo helper, which a client keeps sending for older
+	 * servers; back to [meminfo] when a figure is missing or impossible.
+	 * hw.physmem64, not "pages managed": that leaves out what the kernel keeps
+	 * for itself, and the helper's Total: is physmem too.
+	 *
+	 * Actual/Virtual is the memory in use without the page cache, which NetBSD
+	 * fills free memory with: all of it but the free, file and executable
+	 * pages. Without it Real/Physical sits near 100% on any host that has run
+	 * for a while.
+	 */
+	if (vmstatsstr) {
+		long long pagesize = vmstat_s_value(vmstatsstr, "bytes per page");
+		long long pagesfree = vmstat_s_value(vmstatsstr, "pages free");
+		long long filepages = vmstat_s_value(vmstatsstr, "cached file pages");
+		long long execpages = vmstat_s_value(vmstatsstr, "cached executable pages");
+		long long swappages = vmstat_s_value(vmstatsstr, "swap pages");
+		long long swapinuse = vmstat_s_value(vmstatsstr, "swap pages in use");
+		long long physmem = (sysctlstr ? sysctl_value(sysctlstr, "hw.physmem64") : -1);
+
+		/* Only figures that can be true: no more free and cached pages than
+		   physical memory holds, no more swap in use than there is. Each
+		   count is checked against what the ones before it leave, so that
+		   neither the check nor any product below can overflow. */
+		if ((pagesize > 0) && (physmem > 0) && (pagesfree >= 0) && (filepages >= 0) && (execpages >= 0) &&
+		    (swappages >= 0) && (swapinuse >= 0) &&
+		    (pagesfree <= physmem / pagesize) &&
+		    (filepages <= physmem / pagesize - pagesfree) &&
+		    (execpages <= physmem / pagesize - pagesfree - filepages) &&
+		    (swappages <= LLONG_MAX / pagesize) && (swapinuse <= swappages)) {
+			long long mb = 1024*1024;
+			long long total = physmem / mb;
+
+			unix_memory_report(hostname, clienttype, os, hinfo, fromline, timestr,
+				   total, total - (pagesfree * pagesize) / mb,
+				   total, total - ((pagesfree + filepages + execpages) * pagesize) / mb,
+				   (swappages * pagesize) / mb, (swapinuse * pagesize) / mb);
+			memdone = 1;
+		}
+	}
+
+	if (!memdone && meminfostr) {
 		unsigned long memphystotal, memphysfree, memphysused;
 		unsigned long memswaptotal, memswapfree, memswapused;
 		int found = 0;
