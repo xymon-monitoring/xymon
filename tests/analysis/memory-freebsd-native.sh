@@ -4,11 +4,10 @@
 # tests/analysis/memory-freebsd-native.sh
 #
 # The FreeBSD backend takes the memory total from the tool's own output
-# (#1066): the client sends "sysctl hw.physmem" in [sysctl], next to
-# [meminfo], the output of the freebsd-meminfo helper, which it keeps for
-# older servers. Free memory already comes from [vmtotal] ("sysctl
-# vm.vmtotal") and swap from [swapinfo] ("swapinfo -k"), so with [sysctl]
-# nothing is taken from the helper any more.
+# (#1066): the client sends "sysctl hw.physmem" in [sysctl]; free memory comes
+# from [vmtotal] ("sysctl vm.vmtotal") and swap from [swapinfo] ("swapinfo
+# -k"), as before. A client before it sent [meminfo], the output of its
+# freebsd-meminfo helper, which the server still reads from such a client.
 #
 # Pinned here, through the real xymond_client in --local --no-update mode:
 #
@@ -17,6 +16,8 @@
 #   - hw.physmem is not taken from a longer name that starts with it, nor
 #     from a value that is not a whole number
 #   - without [sysctl], the total is the helper's, as before
+#   - a client with no [meminfo] at all is read from the other three; without
+#     [vmtotal] as well, no memory status rather than 0 used
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -67,5 +68,12 @@ for v in '1073741824x' '1073741824 bytes'; do
 	assert_contains "Real/Physical 1519M 2031M" "$out" \
 		"hw.physmem was read from \"$v\", not a whole number"
 done
+
+out=$( { sysctl_; rest; } | run nohelper | memory nohelper)
+assert_contains "Real/Physical 512M 1024M 50%" "$out" \
+	"a client without [meminfo] must be read from [sysctl], [vmtotal] and [swapinfo]"
+
+out=$( { sysctl_; rest | sed '/^\[vmtotal\]/,/^\[swapinfo\]/{/^\[swapinfo\]/!d;}'; } | run nofree | memory nofree)
+[ -z "$out" ] || fail "without [vmtotal] or [meminfo] free memory is unknown: no memory status, got: $out"
 
 pass "FreeBSD's memory total comes from sysctl hw.physmem, and from the helper's [meminfo] when it is not there"
