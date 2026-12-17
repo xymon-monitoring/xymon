@@ -80,12 +80,19 @@ global|Global)
    /usr/sbin/prtconf -p 2>&1
    ;;
 esac
-echo "[memory]"
 case $ZTYPE in
 global|Global)
-   vmstat 1 2 | tail -1
+   # Free memory as vmstat prints it (#1066): the server reads it from
+   # [vmstat] below, the background "vmstat 300 2" of the last run. Only
+   # when there is none yet (the first run, or a sample not finished in
+   # time) one row of "vmstat 1 2" goes in [memory] instead.
+   if test ! -f $XYMONTMP/xymon_vmstat.$MACHINEDOTS; then
+      echo "[memory]"
+      vmstat 1 2 | tail -1
+   fi
    ;;
 *)
+   echo "[memory]"
    # need to modify vmstat output in a non-global zone
    VMSTAT=`vmstat 1 2 | tail -1`
    # cut out the useable parts
