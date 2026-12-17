@@ -484,6 +484,10 @@ echo "[mount]"
 mount
 echo "[meminfo]"
 $XYMONHOME/bin/freebsd-meminfo
+# The tool's own output (#1066): the server takes the memory total from it
+# when it knows it, and from [meminfo] when it does not.
+echo "[sysctl]"
+sysctl hw.physmem
 echo "[swapinfo]"
 swapinfo -k
 echo "[vmtotal]"

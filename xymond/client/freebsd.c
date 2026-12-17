@@ -28,6 +28,7 @@ void handle_freebsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *meminfostr;
 	char *swapinfostr;
 	char *vmtotalstr;
+	char *sysctlstr;
 	char *msgsstr;
 	char *netstatstr;
 	char *ifstatstr;
@@ -62,6 +63,7 @@ void handle_freebsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	portsstr = getdata("ports");
 	vmstatstr = getdata("vmstat");
 	vmtotalstr = getdata("vmtotal");
+	sysctlstr = getdata("sysctl");
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
@@ -79,8 +81,21 @@ void handle_freebsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
 
+	/*
+	 * The total from the tool's own output (#1066): [sysctl] is
+	 * "sysctl hw.physmem". Free memory comes from [vmtotal] and swap from
+	 * [swapinfo], both as their tools print them, so with it the
+	 * freebsd-meminfo helper's [meminfo] is needed only by older servers,
+	 * and here only when [sysctl] or [vmtotal] is missing.
+	 */
+	if (sysctlstr) {
+		long long physmem = sysctl_value(sysctlstr, "hw.physmem");
+
+		if (physmem > 0) { memphystotal = physmem / (1024*1024); found++; }
+	}
+
 	if (meminfostr) {
-		p = strstr(meminfostr, "Total:"); if (p) { memphystotal = atol(p+6); found++; }
+		if (!found) { p = strstr(meminfostr, "Total:"); if (p) { memphystotal = atol(p+6); found++; } }
 		p = strstr(meminfostr, "Actual:"); if (p) memphysactual = atol(p+7);
 	}
 
