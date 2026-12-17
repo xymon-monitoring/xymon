@@ -4,9 +4,10 @@
 # tests/analysis/memory-netbsd-native.sh
 #
 # The NetBSD backend takes memory from the tools' own output (#1066): the
-# client sends "vmstat -s" in [vmstat-s] and "sysctl hw.physmem64" in [sysctl],
-# next to [meminfo], the output of the netbsd-meminfo helper, which it keeps
-# for older servers. NetBSD fills free memory with the page cache, so
+# client sends "vmstat -s" in [vmstat-s] and "sysctl hw.physmem64" in [sysctl];
+# a client before it sent [meminfo], the output of its netbsd-meminfo helper,
+# which the server still reads from such a client. NetBSD fills free memory
+# with the page cache, so
 # Real/Physical sits near 100% on a host that has run for a while; the native
 # counters give the memory in use without it as well.
 #

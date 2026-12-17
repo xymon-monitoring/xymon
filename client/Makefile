@@ -9,9 +9,6 @@ OSTYPE := $(shell uname -s | tr '[A-Z]' '[a-z]')
 ifeq ($(OSTYPE),freebsd)
 	EXTRATOOLS=freebsd-meminfo
 endif
-ifeq ($(OSTYPE),netbsd)
-	EXTRATOOLS=netbsd-meminfo
-endif
 ifeq ($(OSTYPE),openbsd)
 	EXTRATOOLS=openbsd-meminfo
 endif
@@ -70,8 +67,6 @@ freebsd-meminfo: freebsd-meminfo.c
 openbsd-meminfo: openbsd-meminfo.c
 	$(CC) $(LDFLAGS) -o $@ openbsd-meminfo.c
 
-netbsd-meminfo: netbsd-meminfo.c
-	$(CC) $(LDFLAGS) -o $@ netbsd-meminfo.c
 
 # Set by build/Makefile.rules; defaulted here so that running this
 # makefile directly behaves as it always did.
