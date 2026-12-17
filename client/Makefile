@@ -6,9 +6,6 @@ OSTYPE := $(shell uname -s | tr '[A-Z]' '[a-z]')
 #ifeq ($(OSTYPE),hp-ux)
 #	EXTRATOOLS=hpux-meminfo
 #endif
-ifeq ($(OSTYPE),freebsd)
-	EXTRATOOLS=freebsd-meminfo
-endif
 ifeq ($(OSTYPE),netbsd)
 	EXTRATOOLS=netbsd-meminfo
 endif
@@ -64,8 +61,6 @@ msgcache: msgcache.c $(XYMONCLIENTLIB)
 hpux-meminfo: hpux-meminfo.c
 	$(CC) $(LDFLAGS) -o $@ hpux-meminfo.c
 
-freebsd-meminfo: freebsd-meminfo.c
-	$(CC) $(LDFLAGS) -o $@ freebsd-meminfo.c
 
 openbsd-meminfo: openbsd-meminfo.c
 	$(CC) $(LDFLAGS) -o $@ openbsd-meminfo.c
