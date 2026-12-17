@@ -1,0 +1,12 @@
+NetBSD -- memory in use without the page cache, from vmstat -s
+--------------------------------------------------------------
+
+A NetBSD host is concerned. Its memory status had only Real/Physical and
+Swap/Page, and Real/Physical sits near 100% on a host that has run for a
+while, as NetBSD fills free memory with the page cache. With both the client
+and the server upgraded, the server takes memory from "vmstat -s" and
+"sysctl hw.physmem64", which the client now also sends, and adds an
+Actual/Virtual row: the memory in use without the cache. The MEMACT levels
+(90% and 97% by default) then apply to NetBSD hosts, so one that is short of
+memory can change colour after the upgrade: check them. An older server, or
+an older client, keeps the two rows.
