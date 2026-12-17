@@ -66,8 +66,8 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
-	/* Both spellings, deliberately: the client sends "Available" since it
-	   moved to df -P in 4.3.31, and "Avail" before that. Dropping "Avail"
+	/* Both spellings, deliberately: the client sends df -P -k, headed
+	   "Available", and before that df -P -H, headed "Avail". Dropping "Avail"
 	   silently loses every older client, and no test can catch it -- the suite
 	   only runs the client it ships with. */
 	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Avail|Available", "Capacity", "Mounted", dfstr);

@@ -1,0 +1,14 @@
+macOS client -- disk sizes are sent in KB
+-----------------------------------------
+
+The macOS client ran df -P -H, which prints sizes with a unit ("103G"). The
+server reads each value as a number and stopped at the unit, so it took 103 GB
+free as 103: a disk threshold on free space ("DISK / 1000000U") went red on a
+disk that was nowhere near full, and the disk graphs got the same truncated
+values. Percentage thresholds were not affected.
+
+The client now runs df -P -k. Absolute thresholds are in KB, as on the other
+Unix clients; check any "U" level written for macOS against the old,
+truncated figures. A server older than 4.3.32 does not know the "Available"
+heading that df -P -k prints, and reads the free space of such a client as 0:
+upgrade the server first.

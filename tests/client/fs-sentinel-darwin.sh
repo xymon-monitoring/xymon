@@ -51,11 +51,11 @@ echo "$*" >> "$DF_CALLS"
 _inode=; _named=
 for a in "$@"; do
 	case "$a" in
-		-P|-H) ;;
+		-P|-k) ;;	# -H is rejected: human-readable sizes lose their unit at the server
 		-i) _inode=1 ;;
 		/*) _named="$_named $a" ;;
 		# Real df rejects what it does not know, and the log this stub writes
-		# joins argv with spaces -- so "-P -H" arriving as one word looks
+		# joins argv with spaces -- so "-P -k" arriving as one word looks
 		# exactly like two. Rejecting it here is the only way the test can see
 		# the difference between the flags being split and not.
 		*) echo "df: illegal option -- $a" >&2; exit 1 ;;
@@ -122,9 +122,9 @@ assert_equal '0' "$(find "$TMP/probe" -type f | awk 'END { print NR }')" \
 # sentinel names the whole set in one. With two nfs mounts in the fixture the
 # two are told apart -- a call naming exactly one of them is the loop reaching
 # it (#316), and a call naming both is the sentinel doing its job.
-assert_equal '0' "$(($(grep -c -E '^-P -[Hi] /net2?$' "$DF_CALLS")))" \
+assert_equal '0' "$(($(grep -c -E '^-P -[ki] /net2?$' "$DF_CALLS")))" \
 	"the per-path loop must never probe a hard-blocking mount itself"
-assert_contains "-P -H /net /net2" "$(cat "$DF_CALLS")" \
+assert_contains "-P -k /net /net2" "$(cat "$DF_CALLS")" \
 	"the guarded set is probed in one call, behind the sentinel"
 # A volume whose name ends in "type <word>" is not the NetBSD spelling. Reading
 # it as one takes the type from the name -- here "backup" -- and the mount then
@@ -132,7 +132,7 @@ assert_contains "-P -H /net /net2" "$(cat "$DF_CALLS")" \
 # hangs on exactly the server the sentinel exists to survive.
 # ... and on the guarded line, not merely somewhere in the log: an unguarded
 # mount shows up there too, probed by the per-path loop, which is the failure.
-assert_contains "/Volumes/archive type backup" "$(grep '^-P -H /net ' "$DF_CALLS")" \
+assert_contains "/Volumes/archive type backup" "$(grep '^-P -k /net ' "$DF_CALLS")" \
 	"a mount point ending in \"type WORD\" must still be recognised as nfs and guarded"
 
 # --- wedged: both reports surface the mount, each under its own probe ---------
