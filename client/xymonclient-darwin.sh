@@ -360,7 +360,7 @@ fs_guarded() {
 	_oifs=$IFS
 	# The two lists split differently, and the caller has already set IFS to
 	# newline for the mount points: taking that for the flags too would hand df
-	# the single unknown option "-P -H", and every guarded mount would report
+	# the single unknown option "-P -k", and every guarded mount would report
 	# unavailable while its server was answering perfectly.
 	IFS=' '
 	# shellcheck disable=SC2086
@@ -445,6 +445,10 @@ emit_df() {
 # change (or a config mistake) filters everything away, the marker turns the
 # column yellow instead of silently blanking disk monitoring.
 if [ -n "$FILESYSTEMS" ] || [ -n "$FILESYSTEMS_REMOTE" ]; then
+	# Sizes in KB (-k), not human-readable (-H): the server reads each value
+	# as a number, so "103G" would be taken as 103 and an absolute threshold
+	# (DISK / 1000U) or the graph would be wrong. df -P -k heads the free
+	# column "Available", which darwin.c accepts.
 	# Render the table by probing each path; emit_df turns empty output (every
 	# probe failed) into a failure marker. A partial run still prints rows. The
 	# hard-blocking mounts are appended from the sentinel, headerless -- and
@@ -454,16 +458,16 @@ if [ -n "$FILESYSTEMS" ] || [ -n "$FILESYSTEMS_REMOTE" ]; then
 	 set -f		# a mountpoint containing a glob char must not expand
 	 if [ -n "$FILESYSTEMS" ]; then
 	   set $FILESYSTEMS
-	   df -P -H $1; shift
+	   df -P -k $1; shift
 	   while test $# -gt 0
 	   do
-	     df -P -H $1 | tail -1 | sed 's/\([^ ]\) \([^ ]\)/\1_\2/g'
+	     df -P -k $1 | tail -1 | sed 's/\([^ ]\) \([^ ]\)/\1_\2/g'
 	     shift
 	   done
 	 elif [ -n "$FILESYSTEMS_REMOTE" ]; then
-	   df -P -H / | head -1
+	   df -P -k / | head -1
 	 fi
-	 fs_guarded disk "-P -H" "$FILESYSTEMS_REMOTE") | column -t -s " " | sed -e 's!Mounted *on!Mounted on!' )
+	 fs_guarded disk "-P -k" "$FILESYSTEMS_REMOTE") | column -t -s " " | sed -e 's!Mounted *on!Mounted on!' )
 else
 	echo "xymonclient-darwin: no filesystems survived the mount filter; check XYMONCLIENT_FS_* settings" >&2
 	_out=""
