@@ -467,7 +467,11 @@ s/[ 	]*\n[ 	]*/ /
 }'
 }
 # END SHARED df_unwrap
-if emit_df disk Disk -H; then
+# Sizes in KB (-k), not human-readable (-H): the server reads each value as a
+# number, so "193G" would be taken as 193 and an absolute threshold
+# (DISK / 1000000U) or the graph would be wrong. df -k keeps the "Avail"
+# heading that servers read, 4.3.31 included.
+if emit_df disk Disk -k; then
 	printf '%s\n' "$_out" | df_unwrap
 fi
 echo "[inode]"

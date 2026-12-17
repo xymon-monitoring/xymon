@@ -46,8 +46,8 @@ FSF_STUB_PARSE='for a in "$@"; do
 	esac
 done'
 
-FSF_ARGV_PLAIN='-H'
-FSF_ARGV_EXCLUDE_PSEUDO="-H -tno$FSF_PSEUDO_TYPE"
+FSF_ARGV_PLAIN='-k'
+FSF_ARGV_EXCLUDE_PSEUDO="-k -tno$FSF_PSEUDO_TYPE"
 
 # --- fixtures ----------------------------------------------------------------
 
@@ -102,6 +102,11 @@ assert_contains "tmpfs" "$inode_args" \
 	"the inode report excludes tmpfs (itotal is the 2^31-1 sentinel, not a limit)"
 assert_not_contains "tmpfs" "$disk_args" \
 	"the disk report keeps tmpfs: RAM-backed capacity is real"
+# Sizes in KB: the server reads "193G" from df -H as 193, and an absolute
+# threshold (DISK / 1000000U) goes red on a disk with 193 GB free.
+assert_contains " -k " "$disk_args" "the disk report is collected with df -k, in KB"
+assert_not_contains " -H " "$disk_args" \
+	"the disk report must not use df -H: the server drops the unit of a human-readable size"
 
 # A ZFS-only host: df -i excludes every filesystem and FreeBSD df then exits 0
 # with no output. The client must emit an EMPTY [inode] section - not a stray
