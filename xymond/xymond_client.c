@@ -22,6 +22,7 @@ static char rcsid[] = "$Id$";
 #include <time.h>
 #include <ctype.h>
 #include <limits.h>
+#include <errno.h>
 
 #include "libxymon.h"
 #include "xymond_worker.h"
@@ -2078,6 +2079,7 @@ void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 }
 
 
+#include "client/readers.c"
 #include "client/linux.c"
 #include "client/freebsd.c"
 #include "client/netbsd.c"
