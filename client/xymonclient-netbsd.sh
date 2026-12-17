@@ -474,10 +474,7 @@ if emit_df inode Inode -i zfs; then
 fi
 echo "[mount]"
 mount
-echo "[meminfo]"
-$XYMONHOME/bin/netbsd-meminfo
-# The tools' own output (#1066): the server takes memory from these when it
-# knows them, and from [meminfo] when it does not.
+# Memory as the tools print it (#1066): the server computes the figures.
 echo "[vmstat-s]"
 vmstat -s
 echo "[sysctl]"

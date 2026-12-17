@@ -82,9 +82,9 @@ void handle_netbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	/*
 	 * Memory from the tools' own output (#1066): [vmstat-s] is "vmstat -s",
-	 * [sysctl] is "sysctl hw.physmem64". Preferred over [meminfo], the output
-	 * of the netbsd-meminfo helper, which a client keeps sending for older
-	 * servers; back to [meminfo] when a figure is missing or impossible.
+	 * [sysctl] is "sysctl hw.physmem64". [meminfo] is what a client sent
+	 * before, the output of its netbsd-meminfo helper; it is read when those
+	 * two are missing, or give a figure that is impossible.
 	 * hw.physmem64, not "pages managed": that leaves out what the kernel keeps
 	 * for itself, and the helper's Total: is physmem too.
 	 *
