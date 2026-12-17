@@ -1,0 +1,11 @@
+Solaris -- free memory from vmstat 300 2; upgrade the server first
+------------------------------------------------------------------
+
+A Solaris global zone is concerned. Its client ran vmstat twice: "vmstat 300 2"
+in the background for the graphs, and "vmstat 1 2" for free memory, which made
+every run a second longer. The server now reads free memory from the first,
+by its column heading, and the client runs "vmstat 1 2" only when there is no
+background sample yet, on its first run. The figures do not change. Upgrade
+the server first: an older server shows no memory status for an upgraded
+global zone. A non-global zone, and a client that has not been upgraded,
+send what they sent before, and the server reads them as before.

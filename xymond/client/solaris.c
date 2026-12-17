@@ -90,15 +90,21 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 		/*
 		 * Free memory from the tool's own output (#1066): [vmstat] is
 		 * "vmstat 300 2" as it prints, headings included; free memory is a
-		 * current value, so its last row is as good as [memory]'s, vmstat's
-		 * last row of "vmstat 1 2" read by position. Only from a global zone,
-		 * the one that sends [swaplist]: in a non-global zone, vmstat's free
-		 * is the whole system's, and [memory] carries the zone's. Without
-		 * [vmstat] (the first run after the client starts) or with a table
-		 * it cannot read, back to [memory].
+		 * current value, so its last row is as good as [memory]'s. Only from
+		 * a global zone, the one that sends [swaplist]: in a non-global zone,
+		 * vmstat's free is the whole system's, and [memory] carries the
+		 * zone's. Without [vmstat] (the first run after the client starts) or
+		 * with a table it cannot read, back to [memory]: "vmstat 1 2" as it
+		 * prints or, from an older client, its last row alone, read by
+		 * position.
 		 */
 		if (vmstatstr && swapliststr) {
 			long long kb = vmstat_column(vmstatstr, "free");
+
+			if (kb >= 0) memphysfree = kb / 1024;
+		}
+		if ((memphysfree < 0) && memorystr) {
+			long long kb = vmstat_column(memorystr, "free");
 
 			if (kb >= 0) memphysfree = kb / 1024;
 		}

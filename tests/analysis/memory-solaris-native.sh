@@ -16,6 +16,8 @@
 #   - global zone: free memory is the "free" column of [vmstat]'s last row,
 #     whatever column it is, and wins over [memory]
 #   - no [swaplist] (a non-global zone): [memory], as before
+#   - [memory] is "vmstat 1 2" as it prints, read by its heading, or from an
+#     older client its last row alone
 #   - no [vmstat] (the first run after the client starts), a table without a
 #     "free" heading, or a last row that does not have as many columns as the
 #     heading: back to [memory]
@@ -76,6 +78,10 @@ assert_contains "Real/Physical 5120M 6144M" "$out" \
 out=$( { prtconf; memory; swap; swaplist; } | run firstrun | mem firstrun)
 assert_contains "Real/Physical 5120M 6144M" "$out" \
 	"without [vmstat] (the first run), free memory must come from [memory]"
+
+out=$( { prtconf; vmstat | sed 's/^\[vmstat\]/[memory]/; s/^ r b w   swap  free /  r b w   free  swap /; s/6434968 2097152/2097152 6434968/'; swap; swaplist; } | run firsttable | mem firsttable)
+assert_contains "Real/Physical 4096M 6144M" "$out" \
+	"without [vmstat], a [memory] with its headings must be read by them, on its last row"
 
 out=$( { prtconf; memory; swap; swaplist; vmstat | sed 's/^ r b w   swap  free /  r b w   free  swap /; s/6434968 2097152/2097152 6434968/'; } | run moved | mem moved)
 assert_contains "Real/Physical 4096M 6144M" "$out" \
