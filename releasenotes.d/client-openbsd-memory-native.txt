@@ -1,12 +1,13 @@
-OpenBSD -- memory above 4 GiB is shown right, and its thresholds apply
-----------------------------------------------------------------------
+OpenBSD -- memory from vmstat -s and sysctl; upgrade the server first
+---------------------------------------------------------------------
 
-An OpenBSD host with more than 4 GiB of memory is concerned. Its memory status
-showed a wrong total (6 GiB as 2 GiB) and a negative used figure, which stayed
-green whatever the load: the openbsd-meminfo helper read the memory size into
-32 bits. With both the client and the server upgraded, the server takes memory
-from "vmstat -s" and "sysctl hw.physmem", which the client now also sends: the
-total and the percentage are right, so the memory thresholds apply again and
-such a host can turn yellow or red where it was always green. Check the
-memory levels set for these hosts. An older server, or an older client, keeps
-the previous figures.
+An OpenBSD host is concerned. With more than 4 GiB of memory, its memory
+status showed a wrong total (6 GiB as 2 GiB) and a negative used figure,
+which stayed green whatever the load: the openbsd-meminfo helper read the
+memory size into 32 bits. The client now sends the output of "vmstat -s"
+and "sysctl hw.physmem" instead, the server computes the memory figures
+from them, and the helper is gone. The total and the percentage are right,
+so the memory thresholds apply again: check the levels set for these hosts.
+Upgrade the server first: an older server shows no memory status for an
+upgraded client. The server still reads a client that has not been
+upgraded, as before.

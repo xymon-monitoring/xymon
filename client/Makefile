@@ -12,9 +12,6 @@ endif
 ifeq ($(OSTYPE),netbsd)
 	EXTRATOOLS=netbsd-meminfo
 endif
-ifeq ($(OSTYPE),openbsd)
-	EXTRATOOLS=openbsd-meminfo
-endif
 
 XYMONCLIENTLIB = ../lib/libxymonclient.a
 XYMONCLIENTLIBS = $(XYMONCLIENTLIB)
@@ -66,9 +63,6 @@ hpux-meminfo: hpux-meminfo.c
 
 freebsd-meminfo: freebsd-meminfo.c
 	$(CC) $(LDFLAGS) -o $@ freebsd-meminfo.c
-
-openbsd-meminfo: openbsd-meminfo.c
-	$(CC) $(LDFLAGS) -o $@ openbsd-meminfo.c
 
 netbsd-meminfo: netbsd-meminfo.c
 	$(CC) $(LDFLAGS) -o $@ netbsd-meminfo.c
