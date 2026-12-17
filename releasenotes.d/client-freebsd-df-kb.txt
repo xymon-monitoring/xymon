@@ -1,0 +1,13 @@
+FreeBSD client -- disk sizes are sent in KB
+-------------------------------------------
+
+The FreeBSD client ran df -H, which prints sizes with a unit ("193G"). The
+server reads each value as a number and stopped at the unit, so it took 193 GB
+free as 193: a disk threshold on free space ("DISK / 1000000U") went red on a
+disk that was nowhere near full, and the disk graphs got the same truncated
+values. Percentage thresholds were not affected.
+
+The client now runs df -k. Absolute thresholds are in KB, as on the other
+Unix clients; check any "U" level written for FreeBSD against the old,
+truncated figures. df -k keeps the "Avail" heading that servers read,
+4.3.31 included.
