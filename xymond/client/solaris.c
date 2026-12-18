@@ -160,6 +160,22 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 					   -1, -1,
 					   (memswapused + memswapfree), memswapused);
 		}
+		else if (!memorystr) {
+			/* A global zone that sent [vmstat] has no [memory] to go back
+			   to: say what was not found, instead of no memory status. */
+			char memwhy[256];
+
+			memwhy[0] = '\0';
+			if (memphystotal < 0)
+				snprintf(memwhy, sizeof(memwhy), "[prtconf] has no \"Memory size\" line");
+			if (memphysfree < 0)
+				snprintf(memwhy + strlen(memwhy), sizeof(memwhy) - strlen(memwhy), "%s%s", (*memwhy ? "; " : ""),
+					 "[vmstat] has no readable \"free\" column on its last row");
+			if ((memswapused < 0) || (memswapfree < 0))
+				snprintf(memwhy + strlen(memwhy), sizeof(memwhy) - strlen(memwhy), "%s%s", (*memwhy ? "; " : ""),
+					 "swap could not be read from [swaplist]");
+			unix_memory_unreadable(hostname, hinfo, fromline, timestr, memwhy);
+		}
 	}
 
 	if (iostatdiskstr) {

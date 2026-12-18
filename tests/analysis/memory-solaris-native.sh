@@ -19,6 +19,9 @@
 #   - no [vmstat] (the first run after the client starts), a table without a
 #     "free" heading, or a last row that does not have as many columns as the
 #     heading: back to [memory]
+#   - an upgraded global zone sends no [memory] when [vmstat] is there: a
+#     [vmstat] it cannot read then gives a yellow memory status naming the
+#     missing "free" column, instead of no status
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -89,4 +92,14 @@ out=$( { prtconf; memory; swap; swaplist; vmstat | sed '$s/ 99$//'; } | run shor
 assert_contains "Real/Physical 5120M 6144M" "$out" \
 	"a last row with fewer columns than the heading must not be used: back to [memory]"
 
-pass "Solaris free memory comes from [vmstat] by its heading in a global zone, and from [memory] otherwise"
+# An upgraded global zone sends no [memory] when [vmstat] is there: nothing
+# to go back to. The memory status then says what was not found, yellow.
+out=$( { prtconf; swap; swaplist; vmstat | sed 's/  free / avail /'; } | run nofree | mem nofree)
+assert_contains "status nofree,test.memory yellow" "$out" \
+	"a [vmstat] without a free heading and no [memory] must give a yellow memory status, not none"
+assert_contains '[vmstat] has no readable "free" column on its last row' "$out" \
+	"the memory status must name the column it did not find"
+assert_contains 'memory not computed: [vmstat] has no readable "free" column' "$(cat "$work/stderr.log")" \
+	"the missing column must be logged too"
+
+pass "Solaris free memory comes from [vmstat] by its heading in a global zone, from [memory] otherwise, and says what is missing when there is no [memory]"

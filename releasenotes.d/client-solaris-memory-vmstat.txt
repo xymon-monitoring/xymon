@@ -9,3 +9,5 @@ background sample yet, on its first run. The figures do not change. Upgrade
 the server first: an older server shows no memory status for an upgraded
 global zone. A non-global zone, and a client that has not been upgraded,
 send what they sent before, and the server reads them as before.
+When a global zone's [vmstat] has no readable free column, the memory
+status turns yellow and says so.
