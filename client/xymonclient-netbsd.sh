@@ -474,8 +474,11 @@ if emit_df inode Inode -i zfs; then
 fi
 echo "[mount]"
 mount
-echo "[meminfo]"
-$XYMONHOME/bin/netbsd-meminfo
+# Memory as the tools print it (#1066): the server computes the figures.
+echo "[vmstat-s]"
+vmstat -s
+echo "[sysctl]"
+sysctl hw.physmem64
 echo "[swapctl]"
 /sbin/swapctl -s
 echo "[ifconfig]"
