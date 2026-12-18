@@ -36,6 +36,9 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *dfstr;
 	char *inodestr;
 	char *meminfostr;
+	/* The section meminfostr was read from: a message about a vm_stat line
+	   names it, so it must follow the getdata() that answered. */
+	char *meminfosect = "meminfo";
 	char *swapusagestr;
 	char *msgsstr;
 	char *netstatstr;
@@ -102,6 +105,7 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 		if ((pgsize > 0) && (pagesfree >= 0) && (pagesactive >= 0) && (pagesinactive >= 0) && (pageswireddown >= 0)) {
 			long memphystotal, memphysused, memactused;
 			long memswaptotal = -1, memswapused = -1;
+			char memwhy[128];
 
 			/* vm_stat before OS X 10.9 prints neither line; the pages are then counted elsewhere */
 			if (pagesspeculative < 0) pagesspeculative = 0;
@@ -117,7 +121,11 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 			memphysused  = (pagesactive+pagesinactive+pagesspeculative+pageswireddown+pagescompressor) * pgsize / 1024;
 			memactused   = (pagesactive+pageswireddown+pagescompressor) * pgsize / 1024;
 
-			/* sysctl vm.swapusage: "total = 2048.00M  used = 1536.00M  free = 512.00M  (encrypted)" */
+			/* sysctl vm.swapusage: "total = 2048.00M  used = 1536.00M  free = 512.00M  (encrypted)".
+			   A client before [swapusage] existed sends none: no Swap/Page
+			   row, as before. One that sends it in a form not read here
+			   gets no Swap/Page row either, and the status says why. */
+			memwhy[0] = '\0';
 			if (swapusagestr) {
 				double stot, sused;
 				char utot, uused;
@@ -128,12 +136,42 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 					memswaptotal = (long)stot;
 					memswapused  = (long)sused;
 				}
+				else {
+					snprintf(memwhy, sizeof(memwhy), "[swapusage] cannot be read (total and used in M): no Swap/Page row");
+				}
 			}
 
-			unix_memory_report(hostname, clienttype, os, hinfo, fromline, timestr,
+			unix_memory_report_noted(hostname, clienttype, os, hinfo, fromline, timestr,
 					   memphystotal, memphysused,
 					   memphystotal, memactused,
-					   memswaptotal, memswapused);
+					   memswaptotal, memswapused,
+					   (*memwhy ? memwhy : NULL));
+		}
+		else {
+			/* No row can be computed without these: say which is missing,
+			   instead of no memory status at all. The speculative and
+			   compressor lines stay optional (vm_stat before OS X 10.9). */
+			char memwhy[256];
+			static const char *label[] = { "Pages free:", "Pages active:", "Pages inactive:", "Pages wired down:" };
+			long value[4];
+			int i, named = 0;
+
+			value[0] = pagesfree; value[1] = pagesactive; value[2] = pagesinactive; value[3] = pageswireddown;
+			memwhy[0] = '\0';
+			if (pgsize <= 0)
+				snprintf(memwhy, sizeof(memwhy), "[%s] (vm_stat) has no \"page size of N bytes\" heading", meminfosect);
+			for (i = 0; i < 4; i++) {
+				size_t n = strlen(memwhy);
+
+				if (value[i] >= 0) continue;
+				if (named)
+					snprintf(memwhy + n, sizeof(memwhy) - n, ", \"%s\"", label[i]);
+				else
+					snprintf(memwhy + n, sizeof(memwhy) - n, "%s[%s] (vm_stat) has no readable line \"%s\"",
+						 (n ? "; " : ""), meminfosect, label[i]);
+				named = 1;
+			}
+			unix_memory_unreadable(hostname, hinfo, fromline, timestr, memwhy);
 		}
 	}
 
