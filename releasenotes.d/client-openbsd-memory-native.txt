@@ -10,4 +10,6 @@ from them, and the helper is gone. The total and the percentage are right,
 so the memory thresholds apply again: check the levels set for these hosts.
 Upgrade the server first: an older server shows no memory status for an
 upgraded client. The server still reads a client that has not been
-upgraded, as before.
+upgraded, as before. When a figure is missing from the new output, the
+rows that can be computed are still shown, and the memory status turns at
+least yellow and names what is missing.

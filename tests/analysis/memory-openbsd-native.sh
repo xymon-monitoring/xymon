@@ -27,6 +27,11 @@
 #     there is, a counter too large to multiply), the backend goes back to
 #     [meminfo]; a client with [meminfo]
 #     only is read as before
+#   - an upgraded client sends no [meminfo]: each row then comes from its own
+#     figures; without the swap lines, Real/Physical is still shown and
+#     judged, the status at least yellow and naming what is missing; with no
+#     row possible ("pages free", hw.physmem), the status is yellow and says
+#     why, instead of no status
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -115,4 +120,46 @@ assert_contains "Real/Physical 1031M 2031M" "$out" \
 assert_contains "Swap/Page 0M 2048M" "$out" \
 	"a client with [meminfo] only must keep its swap row"
 
-pass "OpenBSD memory comes from vmstat -s and sysctl hw.physmem, and from the helper's [meminfo] when they are not there"
+
+# An upgraded client sends no [meminfo] to go back to. Each row comes from its
+# own figures: without the swap lines, Real/Physical is still shown and
+# judged, the status is at least yellow and names what is missing. With no
+# row possible, the status says why.
+out=$( { echo '[vmstat-s]'; vmstat_s noswapinuse; sysctl_; } | run noinuse | memory noinuse)
+assert_contains "status noinuse,test.memory yellow" "$out" \
+	"a [vmstat-s] without \"swap pages in use\" and no [meminfo] must give a yellow memory status, not none"
+assert_contains "Real/Physical 512M 1024M 50%" "$out" \
+	"Real/Physical needs no swap figure: it must still be shown"
+assert_not_contains "Swap/Page 102M" "$out" \
+	"without \"swap pages in use\" there must be no Swap/Page row"
+assert_contains '[vmstat-s] has no readable line "swap pages in use": no Swap/Page row' "$out" \
+	"the memory status must name the line it did not find, and the row left out"
+assert_contains 'memory incomplete: [vmstat-s] has no readable line "swap pages in use"' "$(cat "$work/stderr.log")" \
+	"the missing line must be logged too"
+
+echo 'MEMPHYS 30 40' > "$work/strict.cfg"
+out=$( { echo "@@client|1755640000|127.0.0.1|strict.test|openbsd|openbsd|"; echo '[vmstat-s]'; vmstat_s noswapinuse; sysctl_; echo '@@'; } | env \
+	XYMONHOME="$work/home" XYMONTMP="$work" \
+	"$XYMOND_CLIENT" --local --no-update --config="$work/strict.cfg" 2>/dev/null | memory strict)
+assert_contains "status strict,test.memory red" "$out" \
+	"Real/Physical at 50% against MEMPHYS 30 40 must make the status red, even with a row left out"
+
+out=$( { echo '[vmstat-s]'; vmstat_s | grep -v 'pages free'; sysctl_; } | run nofree | memory nofree)
+assert_contains 'Memory data unreadable' "$out" \
+	"without \"pages free\" no row can be computed: the status must say the memory data is unreadable"
+assert_contains '[vmstat-s] has no readable line "pages free"' "$out" \
+	"the memory status must name the line it did not find"
+
+out=$( { echo '[vmstat-s]'; vmstat_s; } | run onlyvmstat | memory onlyvmstat)
+assert_contains "[sysctl] has no hw.physmem" "$out" \
+	"[vmstat-s] without [sysctl] and no [meminfo] must say that hw.physmem is missing"
+
+out=$( { echo '[vmstat-s]'; vmstat_s | sed 's/131072 pages free/900000 pages free/'; sysctl_; } | run untrue | memory untrue)
+assert_contains "cannot be true" "$out" \
+	"more free pages than memory, with no [meminfo], must say so"
+
+out=$(sysctl_ | run onlysysctl | memory onlysysctl)
+assert_contains "[sysctl] came without [vmstat-s]" "$out" \
+	"[sysctl] alone must say that [vmstat-s] is missing"
+
+pass "OpenBSD memory comes from vmstat -s and sysctl hw.physmem, from the helper's [meminfo] when they are not there, and shows what it can, naming what is missing, when there is no [meminfo]"
