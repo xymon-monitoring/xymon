@@ -22,6 +22,7 @@ static char rcsid[] = "$Id$";
 #include <time.h>
 #include <ctype.h>
 #include <limits.h>
+#include <errno.h>
 
 #include "libxymon.h"
 #include "xymond_worker.h"
@@ -1196,11 +1197,16 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 	freestrbuffer(dfstr_filtered);
 }
 
-void unix_memory_report(char *hostname, char *clientclass, enum ostype_t os,
+/*
+ * NOTE, when not NULL, says which figures the client's output was missing,
+ * so a row is left out: the status is then at least yellow, and says so on a
+ * line of its own. A row that is shown is judged as always.
+ */
+void unix_memory_report_noted(char *hostname, char *clientclass, enum ostype_t os,
 		        void *hinfo, char *fromline, char *timestr, 
 			long memphystotal, long memphysused,
 			long memacttotal, long memactused,
-			long memswaptotal, long memswapused)
+			long memswaptotal, long memswapused, char *note)
 {
 	long memphyspct = 0, memswappct = 0, memactpct = 0;
 	int physyellow, physred, swapyellow, swapred, actyellow, actred;
@@ -1253,6 +1259,14 @@ void unix_memory_report(char *hostname, char *clientclass, enum ostype_t os,
 		memorysummary = "invalid data when parsing";
 	}
 
+	if (note && *note) {
+		errprintf("%s: memory incomplete: %s\n", hostname, note);
+		if (memorycolor == COL_GREEN) {
+			memorycolor = COL_YELLOW;
+			memorysummary = "data incomplete";
+		}
+	}
+
 	init_status(memorycolor);
 	snprintf(msgline, sizeof(msgline), "status %s.memory %s %s - Memory %s\n",
 		commafy(hostname), colorname(memorycolor), 
@@ -1284,6 +1298,46 @@ void unix_memory_report(char *hostname, char *clientclass, enum ostype_t os,
 
 		addtostatus(msgline);
 	}
+	if (note && *note) {
+		snprintf(msgline, sizeof(msgline), "&yellow %s\n", note);
+		addtostatus(msgline);
+	}
+	if (fromline && !localmode) addtostatus(fromline);
+	finish_status();
+}
+
+void unix_memory_report(char *hostname, char *clientclass, enum ostype_t os,
+		        void *hinfo, char *fromline, char *timestr,
+			long memphystotal, long memphysused,
+			long memacttotal, long memactused,
+			long memswaptotal, long memswapused)
+{
+	unix_memory_report_noted(hostname, clientclass, os, hinfo, fromline, timestr,
+				 memphystotal, memphysused, memacttotal, memactused,
+				 memswaptotal, memswapused, NULL);
+}
+
+/*
+ * The memory status when a client sent its tools' own output but a figure
+ * the server needs is missing from it, or cannot be true, and there is no
+ * older section to fall back to: yellow, saying what was not found,
+ * instead of no memory status at all -- as unix_disk_report() does for a
+ * df column it does not find. WHY names the section and the figure.
+ */
+void unix_memory_unreadable(char *hostname, void *hinfo, char *fromline, char *timestr, char *why)
+{
+	char msgline[4096];
+
+	if (!want_msgtype(hinfo, MSG_MEMORY)) return;
+
+	errprintf("%s: memory not computed: %s\n", hostname, why);
+	init_status(COL_YELLOW);
+	snprintf(msgline, sizeof(msgline), "status %s.memory %s %s - Memory data unreadable\n",
+		commafy(hostname), colorname(COL_YELLOW),
+		(timestr ? timestr : "<No timestamp data>"));
+	addtostatus(msgline);
+	snprintf(msgline, sizeof(msgline), "&yellow %s\n", why);
+	addtostatus(msgline);
 	if (fromline && !localmode) addtostatus(fromline);
 	finish_status();
 }
@@ -2078,6 +2132,7 @@ void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 }
 
 
+#include "client/readers.c"
 #include "client/linux.c"
 #include "client/freebsd.c"
 #include "client/netbsd.c"

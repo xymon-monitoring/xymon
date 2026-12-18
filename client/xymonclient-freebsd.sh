@@ -482,8 +482,10 @@ if emit_df inode Inode -i zfs tmpfs; then
 fi
 echo "[mount]"
 mount
-echo "[meminfo]"
-$XYMONHOME/bin/freebsd-meminfo
+# Memory as the tools print it (#1066): the total here, free memory in
+# [vmtotal] and swap in [swapinfo] below; the server computes the figures.
+echo "[sysctl]"
+sysctl hw.physmem
 echo "[swapinfo]"
 swapinfo -k
 echo "[vmtotal]"

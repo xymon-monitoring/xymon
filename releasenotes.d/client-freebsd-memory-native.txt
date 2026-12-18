@@ -1,0 +1,12 @@
+FreeBSD -- the memory total from sysctl; upgrade the server first
+-----------------------------------------------------------------
+
+A FreeBSD host is concerned. The client no longer runs the freebsd-meminfo
+helper, which is gone: it sends "sysctl hw.physmem", and the server takes the
+memory total from it, free memory and swap from the sections the client
+already sent. The figures do not change. Upgrade the server first: an older
+server shows no memory status for an upgraded client. The server still reads
+a client that has not been upgraded, as before. When a figure the server
+needs is missing, the memory status turns yellow and names it; without
+[swapinfo] there is no Swap/Page row, where it showed 0 of 0. On a host
+with more than one swap device, swap was counted twice: it no longer is.
