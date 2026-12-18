@@ -29,6 +29,8 @@
 #   - a vm_stat without a line no row can do without ("Pages active:") gives a
 #     yellow status naming it, rather than no status; a [swapusage] not in M
 #     gives no Swap/Page row and says why, rather than losing the row silently
+#   - a count or a page size that is not a whole number ("12800x.",
+#     "16384x bytes") is not read as one: the line is named as unreadable
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -149,5 +151,38 @@ assert_not_contains 'Swap/Page  ' "$swapg" \
 	"a [swapusage] that cannot be read must give no Swap/Page row"
 assert_contains '[swapusage] cannot be read (total and used in M): no Swap/Page row' "$swapg" \
 	"the memory status must say why there is no Swap/Page row"
+
+# A count or a page size that is not a whole number is not read as one:
+# "x." used to be read as 0 pages, and the rows computed from it.
+out3=$(printf '%s' '@@client|1755640000|127.0.0.1|garbage.test|darwin|darwin|
+[meminfo]
+Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                    64000.
+Pages active:                                 12800x.
+Pages inactive:                               192000.
+Pages wired down:                              32000.
+@@
+@@client|1755640000|127.0.0.1|badsize.test|darwin|darwin|
+[meminfo]
+Mach Virtual Memory Statistics: (page size of 16384x bytes)
+Pages free:                                    64000.
+Pages active:                                 128000.
+Pages inactive:                               192000.
+Pages wired down:                              32000.
+@@
+' | env \
+	XYMONHOME="$work/home" \
+	XYMONTMP="$work" \
+	"$XYMOND_CLIENT" --local --no-update --config="$work/analysis.cfg" \
+	2>"$work/stderr3.log") || fail "xymond_client exited non-zero: $(cat "$work/stderr3.log")"
+
+garbage=$(printf '%s\n' "$out3" | sed -n '/^status garbage,test\.memory /,/^$/p')
+badsize=$(printf '%s\n' "$out3" | sed -n '/^status badsize,test\.memory /,/^$/p')
+assert_contains '[meminfo] (vm_stat) has no readable line "Pages active:"' "$garbage" \
+	"\"12800x.\" was read as a page count"
+assert_not_contains 'Real/Physical' "$garbage" \
+	"rows were computed from a page count that is not a number"
+assert_contains 'has no "page size of N bytes" heading' "$badsize" \
+	"\"16384x bytes\" was read as a page size"
 
 pass "darwin memory status fills Real/Physical, Actual/Virtual and Swap/Page from vm_stat and vm.swapusage, and says what it cannot read"

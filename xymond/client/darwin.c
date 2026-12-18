@@ -12,14 +12,43 @@
 
 static char darwin_rcsid[] = "$Id$";
 
-/* The count after a vm_stat label, "\nPages free:" and the like, or -1 when the line is absent */
+/*
+ * A page count of vm_stat: the line that starts with LABEL (its colon
+ * included, so it is matched whole), then a whole number, the full stop
+ * vm_stat ends it with, and nothing else; -1 otherwise, as the readers of
+ * readers.c do, so that "x." or "12x." is not read as a number.
+ */
 static long darwin_pagecount(char *meminfostr, char *label)
 {
-	char *p = strstr(meminfostr, label);
+	size_t l = strlen(label);
+	char *ln;
+
+	for (ln = meminfostr; ln && *ln; ln = strchr(ln, '\n'), ln = (ln ? ln+1 : NULL)) {
+		char *p;
+		long long v;
+
+		if (strncmp(ln, label, l) != 0) continue;
+		p = ln + l;
+		p += strspn(p, " \t");
+		v = line_number(&p);
+		if (v < 0) return -1;
+		if (*p == '.') p++;
+		return (line_ends(p) ? (long)v : -1);
+	}
+	return -1;
+}
+
+/* The page size of vm_stat's heading, "(page size of 16384 bytes)"; -1 if it
+   is not there or not a whole number followed by " bytes". */
+static long darwin_pagesize(char *meminfostr)
+{
+	char *p = strstr(meminfostr, "page size of ");
+	long long v;
 
 	if (!p) return -1;
-	p = strchr(p, ':');
-	return (p ? atol(p+1) : -1);
+	p += strlen("page size of ");
+	v = line_number(&p);
+	return (((v > 0) && (strncmp(p, " bytes", 6) == 0)) ? (long)v : -1);
 }
 
 void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os, 
@@ -92,15 +121,15 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 		long pagesfree, pagesactive, pagesinactive, pagesspeculative, pageswireddown, pagescompressor;
 		char *p;
 
-		p = strstr(meminfostr, "page size of");
-		if (p && (sscanf(p, "page size of %ld bytes", &pgsize) == 1)) pgsize /= 1024;
+		pgsize = darwin_pagesize(meminfostr);
+		if (pgsize > 0) pgsize /= 1024;
 
-		pagesfree        = darwin_pagecount(meminfostr, "\nPages free:");
-		pagesactive      = darwin_pagecount(meminfostr, "\nPages active:");
-		pagesinactive    = darwin_pagecount(meminfostr, "\nPages inactive:");
-		pagesspeculative = darwin_pagecount(meminfostr, "\nPages speculative:");
-		pageswireddown   = darwin_pagecount(meminfostr, "\nPages wired down:");
-		pagescompressor  = darwin_pagecount(meminfostr, "\nPages occupied by compressor:");
+		pagesfree        = darwin_pagecount(meminfostr, "Pages free:");
+		pagesactive      = darwin_pagecount(meminfostr, "Pages active:");
+		pagesinactive    = darwin_pagecount(meminfostr, "Pages inactive:");
+		pagesspeculative = darwin_pagecount(meminfostr, "Pages speculative:");
+		pageswireddown   = darwin_pagecount(meminfostr, "Pages wired down:");
+		pagescompressor  = darwin_pagecount(meminfostr, "Pages occupied by compressor:");
 
 		if ((pgsize > 0) && (pagesfree >= 0) && (pagesactive >= 0) && (pagesinactive >= 0) && (pageswireddown >= 0)) {
 			long memphystotal, memphysused, memactused;

@@ -7,5 +7,6 @@ page size), the memory status was not sent at all, and nothing was
 logged: it is now yellow and names the line. When its vm.swapusage is
 not in the form read (total and used in megabytes), the Swap/Page row
 vanished silently: it is still left out, and the status is now at least
-yellow and says why. Both are logged. Nothing changes for a host whose
-output is read in full.
+yellow and says why. Both are logged. A count or a page size that is not
+a whole number is no longer read as one ("12800x." was 12800). Nothing
+changes for a host whose output is read in full.
