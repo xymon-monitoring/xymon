@@ -11,4 +11,6 @@ cache. The MEMACT levels (90% and 97% by default) then apply to NetBSD
 hosts, so one that is short of memory can change colour: check them.
 Upgrade the server first: an older server shows no memory status for an
 upgraded client. The server still reads a client that has not been
-upgraded, with its two rows.
+upgraded, with its two rows. When a figure is missing from the new
+output, the rows that can be computed are still shown, and the memory
+status turns at least yellow and names what is missing.
