@@ -28,6 +28,11 @@
 #     sum does not fit in 64 bits; more swap in use than there is), the
 #     backend goes back to [meminfo]; a client with
 #     [meminfo] only is read as before, without an Actual/Virtual row
+#   - an upgraded client sends no [meminfo]: each row then comes from its own
+#     figures; with one missing ("cached file pages", a swap line), the other
+#     rows are shown and judged, the status is at least yellow and names what
+#     is missing; with no row possible ("pages free", hw.physmem64), the
+#     status is yellow and says why, instead of no status
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -110,4 +115,61 @@ assert_contains "Swap/Page 0M 2048M" "$out" \
 assert_not_contains "Actual/Virtual" "$out" \
 	"the helper has no figure for the memory in use without the cache: no Actual row"
 
-pass "NetBSD memory comes from vmstat -s and sysctl hw.physmem64, Actual included, and from the helper's [meminfo] when they are not there"
+
+# An upgraded client sends no [meminfo] to go back to. Each row comes from its
+# own figures: with one missing, the other rows are shown and judged, the
+# status is at least yellow and names what is missing, as a df column the
+# server does not find does. With no row possible, the status says why.
+out=$( { echo '[vmstat-s]'; vmstat_s | grep -v 'cached file pages'; sysctl_; } | run nofile | memory nofile)
+assert_contains "status nofile,test.memory yellow" "$out" \
+	"a [vmstat-s] without \"cached file pages\" and no [meminfo] must give a yellow memory status, not none"
+assert_contains "Real/Physical 512M 1024M 50%" "$out" \
+	"Real/Physical needs no cached pages: it must still be shown"
+assert_contains "Swap/Page 102M 1024M" "$out" \
+	"Swap/Page needs no cached pages: it must still be shown"
+assert_not_contains "Actual/Virtual 362M" "$out" \
+	"without \"cached file pages\" there must be no Actual/Virtual row"
+assert_contains '[vmstat-s] has no readable line "cached file pages": no Actual/Virtual row' "$out" \
+	"the memory status must name the line it did not find, and the row left out"
+assert_contains 'memory incomplete: [vmstat-s] has no readable line "cached file pages"' "$(cat "$work/stderr.log")" \
+	"the missing line must be logged too"
+
+out=$( { echo '[vmstat-s]'; vmstat_s noswapinuse; sysctl_; } | run noinuse | memory noinuse)
+assert_contains "Actual/Virtual 362M 1024M 35%" "$out" \
+	"Actual/Virtual needs no swap figure: it must still be shown"
+assert_not_contains "Swap/Page 102M" "$out" \
+	"without \"swap pages in use\" there must be no Swap/Page row"
+assert_contains '[vmstat-s] has no readable line "swap pages in use": no Swap/Page row' "$out" \
+	"the memory status must name the swap line it did not find"
+
+out=$( { echo '[vmstat-s]'; vmstat_s | sed 's/25600 cached file pages/200000 cached file pages/'; sysctl_; } | run untrue | memory untrue)
+assert_contains "Real/Physical 512M 1024M" "$out" \
+	"cached pages that cannot be true must leave Real/Physical shown"
+assert_contains "more free and cached pages in [vmstat-s] than memory: no Actual/Virtual row" "$out" \
+	"cached pages that cannot be true must be said, and their row left out"
+
+# A row that is shown is judged as always: over its threshold, its colour wins.
+echo 'MEMPHYS 30 40' > "$work/strict.cfg"
+out=$( { echo "@@client|1755640000|127.0.0.1|strict.test|netbsd|netbsd|"; echo '[vmstat-s]'; vmstat_s | grep -v 'cached file pages'; sysctl_; echo '@@'; } | env \
+	XYMONHOME="$work/home" XYMONTMP="$work" \
+	"$XYMOND_CLIENT" --local --no-update --config="$work/strict.cfg" 2>/dev/null | memory strict)
+assert_contains "status strict,test.memory red" "$out" \
+	"Real/Physical at 50% against MEMPHYS 30 40 must make the status red, even with a row left out"
+
+out=$( { echo '[vmstat-s]'; vmstat_s | grep -v 'pages free'; sysctl_; } | run nofree | memory nofree)
+assert_contains "status nofree,test.memory yellow" "$out" \
+	"without \"pages free\" no row can be computed: a yellow memory status, not none"
+assert_contains 'Memory data unreadable' "$out" \
+	"without \"pages free\" the status must say the memory data is unreadable"
+assert_contains '[vmstat-s] has no readable line "pages free"' "$out" \
+	"the memory status must name the line it did not find"
+
+out=$( { echo '[vmstat-s]'; vmstat_s; } | run onlyvmstat | memory onlyvmstat)
+assert_contains "[sysctl] has no hw.physmem64" "$out" \
+	"[vmstat-s] without [sysctl] and no [meminfo] must say that hw.physmem64 is missing"
+
+out=$(sysctl_ | run onlysysctl | memory onlysysctl)
+assert_contains "[sysctl] came without [vmstat-s]" "$out" \
+	"[sysctl] alone must say that [vmstat-s] is missing"
+
+pass "NetBSD memory comes from [vmstat-s] and [sysctl], back to [meminfo] when it cannot, and shows what it can, naming what is missing, when there is no [meminfo]"
