@@ -1,0 +1,10 @@
+macOS -- vm_stat sent in [vm_stat]; upgrade the server first
+------------------------------------------------------------
+
+A macOS host is concerned. The client sends the output of vm_stat in a
+section named [vm_stat] instead of [meminfo], the name the BSD clients
+use for xymon's own memory helpers. The figures do not change. Upgrade
+the server first: an older server shows no memory status for an upgraded
+client. The server still reads [meminfo] from a client that has not been
+upgraded. A script or add-on that reads [meminfo] from a macOS clientlog
+must read [vm_stat] too.

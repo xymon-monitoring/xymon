@@ -57,7 +57,13 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 	topstr = getdata("top");
 	dfstr = getdata("df");
 	inodestr = getdata("inode");
-	meminfostr = getdata("meminfo");
+	/*
+	 * vm_stat's output, as the client prints it: in [vm_stat], named after
+	 * the tool (#1066), and in [meminfo] before that. [meminfo] is still
+	 * read, for a client that has not been upgraded.
+	 */
+	meminfostr = getdata("vm_stat");
+	if (!meminfostr) meminfostr = getdata("meminfo");
 	swapusagestr = getdata("swapusage");
 	msgsstr = getdata("msgs");
 	netstatstr = getdata("netstat");
