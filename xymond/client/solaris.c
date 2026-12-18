@@ -80,14 +80,30 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
 
-	if (prtconfstr && memorystr && (swapstr || swapliststr)) {
+	if (prtconfstr && (memorystr || (vmstatstr && swapliststr)) && (swapstr || swapliststr)) {
 		long memphystotal, memphysfree, memswapused, memswapfree;
 		char *p;
 
 		memphystotal = memphysfree = memswapfree = memswapused = -1;
 		p = strstr(prtconfstr, "\nMemory size:");
 		if (p && (sscanf(p, "\nMemory size: %ld Megabytes", &memphystotal) == 1)) ;
-		if (sscanf(memorystr, "%*d %*d %*d %*d %ld", &memphysfree) == 1) memphysfree /= 1024;
+		/*
+		 * Free memory from the tool's own output (#1066): [vmstat] is
+		 * "vmstat 300 2" as it prints, headings included; free memory is a
+		 * current value, so its last row is as good as [memory]'s, vmstat's
+		 * last row of "vmstat 1 2" read by position. Only from a global zone,
+		 * the one that sends [swaplist]: in a non-global zone, vmstat's free
+		 * is the whole system's, and [memory] carries the zone's. Without
+		 * [vmstat] (the first run after the client starts) or with a table
+		 * it cannot read, back to [memory].
+		 */
+		if (vmstatstr && swapliststr) {
+			long long kb = vmstat_column(vmstatstr, "free");
+
+			if (kb >= 0) memphysfree = kb / 1024;
+		}
+		if ((memphysfree < 0) && memorystr &&
+		    (sscanf(memorystr, "%*d %*d %*d %*d %ld", &memphysfree) == 1)) memphysfree /= 1024;
 
 		if (!swapliststr) {
 			/*
@@ -143,6 +159,22 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 					   memphystotal, (memphystotal - memphysfree), 
 					   -1, -1,
 					   (memswapused + memswapfree), memswapused);
+		}
+		else if (!memorystr) {
+			/* A global zone that sent [vmstat] has no [memory] to go back
+			   to: say what was not found, instead of no memory status. */
+			char memwhy[256];
+
+			memwhy[0] = '\0';
+			if (memphystotal < 0)
+				snprintf(memwhy, sizeof(memwhy), "[prtconf] has no \"Memory size\" line");
+			if (memphysfree < 0)
+				snprintf(memwhy + strlen(memwhy), sizeof(memwhy) - strlen(memwhy), "%s%s", (*memwhy ? "; " : ""),
+					 "[vmstat] has no readable \"free\" column on its last row");
+			if ((memswapused < 0) || (memswapfree < 0))
+				snprintf(memwhy + strlen(memwhy), sizeof(memwhy) - strlen(memwhy), "%s%s", (*memwhy ? "; " : ""),
+					 "swap could not be read from [swaplist]");
+			unix_memory_unreadable(hostname, hinfo, fromline, timestr, memwhy);
 		}
 	}
 
