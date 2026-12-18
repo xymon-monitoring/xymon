@@ -480,8 +480,11 @@ printf '%s\n' "$_out" | df_unwrap | awk 'NR<2 || $6 == "-" || ($6 + $7) > 0'
 fi
 echo "[mount]"
 mount
-echo "[meminfo]"
-$XYMONHOME/bin/openbsd-meminfo
+# Memory as the tools print it (#1066): the server computes the figures.
+echo "[vmstat-s]"
+vmstat -s
+echo "[sysctl]"
+sysctl hw.physmem
 echo "[swapctl]"
 /sbin/swapctl -s
 echo "[ifconfig]"

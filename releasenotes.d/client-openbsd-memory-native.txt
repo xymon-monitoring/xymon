@@ -1,0 +1,15 @@
+OpenBSD -- memory from vmstat -s and sysctl; upgrade the server first
+---------------------------------------------------------------------
+
+An OpenBSD host is concerned. With more than 4 GiB of memory, its memory
+status showed a wrong total (6 GiB as 2 GiB) and a negative used figure,
+which stayed green whatever the load: the openbsd-meminfo helper read the
+memory size into 32 bits. The client now sends the output of "vmstat -s"
+and "sysctl hw.physmem" instead, the server computes the memory figures
+from them, and the helper is gone. The total and the percentage are right,
+so the memory thresholds apply again: check the levels set for these hosts.
+Upgrade the server first: an older server shows no memory status for an
+upgraded client. The server still reads a client that has not been
+upgraded, as before. When a figure is missing from the new output, the
+rows that can be computed are still shown, and the memory status turns at
+least yellow and names what is missing.
