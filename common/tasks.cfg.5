@@ -111,6 +111,8 @@ a "GROUP groupname maxtasks" line.
 
 The \fBINTERVAL\fR keyword defines how often this command is
 executed. The example shows a command that runs every 5 minutes.
+The first run is when xymonlaunch starts, or at the re-read that adds
+the task or enables it; the interval is counted from each start.
 If no interval is given, the task is only run once - this is
 useful for tasks that run continually as daemons - although
 if the task stops for some reason, then xymonlaunch will attempt
