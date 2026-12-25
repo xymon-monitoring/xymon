@@ -88,7 +88,7 @@ for svc in smtp smtps submission msa submissiontls; do
 	# The probe still has to check something. Without expect, a service that
 	# accepts the connection and says nothing useful would pass, which would
 	# make removing the send a downgrade rather than a fix.
-	grep -Eq '^[[:space:]]*expect[[:space:]]+"220"' <<<"$block" || fail \
+	grep -Eq '^[[:space:]]*expect[[:space:]]+(code[[:space:]]+)?"220"' <<<"$block" || fail \
 		"[$svc] no longer expects a 220 greeting -- the probe would accept any banner (#450)"
 	# Compare option TOKENS, not substrings: "options nobanner" or
 	# "bannerless" would satisfy a substring match while meaning the opposite.

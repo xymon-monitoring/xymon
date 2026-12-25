@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A parsed send, expect or until must be as long as the parser says it is.
+# A parsed send, expect or ending must be as long as the parser says it is.
 #
 # getescapestring() resolves \xNN, so any of them may contain a NUL. Copying
 # one with strdup() while carrying its length separately gives an allocation
@@ -45,7 +45,7 @@ cat > "$WORK/etc/protocols.cfg" <<'CFG'
 [aaa|bbb|ccc]
    send "\x00AAAA\r\n"
    expect "\x00OK"
-   expect "250" until "\x00250 "
+   expect "250" ending "\x00250 "
    port 1
 CFG
 
@@ -76,4 +76,4 @@ out=$(run_harness $shipped) || fail \
 "the shipped protocols.cfg produced a buffer shorter than its recorded length:
 $(printf '%s\n' "$out" | grep -E 'ERROR|SUMMARY|#[0-9]' | sed -n '1,12p')"
 
-pass "every parsed send, expect and until is as long as the length recorded with it, aliases included"
+pass "every parsed send, expect and ending is as long as the length recorded with it, aliases included"

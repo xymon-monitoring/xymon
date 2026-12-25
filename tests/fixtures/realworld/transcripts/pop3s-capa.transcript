@@ -1,0 +1,18 @@
+# pop3s-capa  pop.gmail.com (172.253.154.109) port 995  mode=implicit
+# recorded 2026-12-25T11:53:53.618130Z
+# [TLS handshake at connect]
+S: +OK Gpop ready for requests from 203.0.113.1 f5ff0e28edeb0-2eb6596d58amb45623728add
+C: capa
+S: +OK Capability list follows
+S: USER
+S: RESP-CODES
+S: EXPIRE 0
+S: LOGIN-DELAY 300
+S: TOP
+S: UIDL
+S: X-GOOGLE-RICO
+S: SASL PLAIN XOAUTH2 OAUTHBEARER
+S: .
+C: quit
+S: +OK Bye f5ff0e28edeb0-2eb6596d58amb45623728add
+# peer certificate present: b'0\x82\x0480\x82\x03 \xa0\x03\x02\x01\x02\x02\x10c\xc7u\xb1&\x96\x17;\x10F\xdd|\xcc\xad^w0\r\x06\t*\x86H\x86\xf7\r\x01\x01\x0b\x05\x000;1\x0b0\t\x06\x03U\x04\x06\x13\x02US1\x1e0\x1c\x06\x03U\x04\n\x1

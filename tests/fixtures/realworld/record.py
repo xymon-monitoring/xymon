@@ -26,8 +26,10 @@ def rec(name, host, ip, port, steps, mode="plain"):
                 d = s.recv(limit)
             except Exception as e:
                 out.append(f"# read error: {e}"); return b""
-            for line in d.split(b"\r\n"):
-                if line: out.append("S: " + line.decode("utf-8", "replace"))
+            lines = d.split(b"\r\n")
+            if not lines[-1]: lines.pop()
+            for line in lines:  # an empty one is part of a block
+                out.append("S: " + line.decode("utf-8", "replace") if line else "S:")
             return d
         for st in steps:
             kind, val = st
@@ -67,3 +69,13 @@ rec("ftp-21",      "ftp.gnu.org", "209.51.188.20", 21,
     [("read",None),("send","quit"+E),("read",None)])
 rec("ssh-22",      "github.com", "140.82.121.3", 22, [("read",None)])
 rec("telnet-23",   "telehack.com", "64.13.139.230", 23, [("read",None),("sleep",1),("read",None)])
+# Multi-line blocks, for dialogue-block-realworld.sh. The pause lets the whole
+# block arrive before the one read that records it.
+rec("pop3s-capa",  "pop.gmail.com", "172.253.154.109", 995,
+    [("read",None),("send","capa"+E),("sleep",1),("read",None),("send","quit"+E),("read",None)], mode="implicit")
+rec("nntp-capabilities", "news.gmane.io", "49.12.148.96", 119,
+    [("read",None),("send","capabilities"+E),("sleep",1),("read",None),("send","quit"+E),("read",None)])
+# A block with a dot-stuffed line in it: a notification mailed by a bug tracker.
+rec("nntp-article", "news.gmane.io", "49.12.148.96", 119,
+    [("read",None),("send","group gmane.comp.printing.groff.bugs"+E),("read",None),
+     ("send","body 16043"+E),("sleep",1),("read",None),("send","quit"+E),("read",None)])

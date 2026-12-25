@@ -21,9 +21,9 @@ the SMTP service would be this:
 .sp
 .nf
 \&   [smtp]
-\&      expect "220" until "220 "
+\&      expect code "220"
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" until "250 "
+\&      expect code "250"
 \&      options banner
 .fi
 .sp
@@ -59,7 +59,9 @@ you may list these in a single "[ssh|ssh1|ssh2]" definition,
 separating each service-name with a pipe-sign.
 
 .IP "\fBsend\fR \fISTRING\fR"
-.IP "\fBexpect\fR \fISTRING\fR"
+.IP "\fBexpect\fR \fISTRING\fR [\fBending\fR \fI\(dqSTRING\(dq\fR]"
+.IP "\fBexpect\fR \fISTRING\fR \fBending dot\fR"
+.IP "\fBexpect code\fR \fI\(dqNNN\(dq\fR"
 Defines the strings to send to the service after a connection is
 established, and the response that is expected. Either of these
 may be omitted, in which case
@@ -71,17 +73,36 @@ ends:
 .br
 .sp
 .nf
-\&      expect "250" until "250 "
+\&      expect "250" ending "250 "
 .fi
 .sp
-SMTP and FTP continue with "250\-" and finish with "250 ", NNTP ends a block
-with ".", IMAP with the command tag. Naming the terminator reads to the end
+SMTP and FTP continue with "250\-" and finish with "250 ", IMAP ends with
+the command tag. Naming the terminator reads to the end
 of the reply however it is split across packets; without it the tail would be
 matched as the answer to the next command.
 .sp
 A terminator ending in a space also matches that text at the end of a line,
 so "250 " accepts a last line of "250" with no text after it. "250\-" does
 not match either way.
+.sp
+\fBexpect code "250"\fR is a shorter way to write
+\fBexpect "250" ending "250 "\fR, for the protocols that answer with a
+three-digit code. The code must be three digits in quotes, with nothing after
+it; anything else refuses the entry.
+.sp
+\fBending dot\fR, without quotes, reads a block as POP3 and NNTP send it: up
+to a line holding a single dot and nothing else, ended by "\er\en".
+.br
+.sp
+.nf
+\&      send "capa\er\en"
+\&      expect "+OK" ending dot
+.fi
+.sp
+In such a block, a line of text that starts with a dot is sent with a second
+dot in front of it. It does not end the block, and the status message shows it
+without the added dot. \fBending "."\fR would stop at that line, because a
+terminator matches the start of a line.
 
 The send- and expect-strings use standard escaping for non-printable
 characters. "\er" represents a carriage-return (ASCII 13), "\en"
@@ -100,14 +121,14 @@ has agreed to it:
 .sp
 .nf
 \&   [submissiontls]
-\&      expect "220" until "220 "
+\&      expect code "220"
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" until "250 "
+\&      expect code "250"
 \&      send "starttls\er\en"
 \&      expect "220"
 \&      start tls
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" until "250 "
+\&      expect code "250"
 \&      port 587
 .fi
 .sp
@@ -198,7 +219,7 @@ has none. Leave such a service its \fBport\fR and no steps rather than write
 ones that will wait for a terminator that never comes.
 .sp
 Matching is anchored: \fBexpect\fR compares the start of the reply, and
-\fBuntil\fR the start of a line. A token appearing anywhere else cannot be
+\fBending\fR the start of a line. A token appearing anywhere else cannot be
 reached. \fB[oratns]\fR, whose useful payload follows a length-prefixed packet
 header, and \fB[ircd]\fR, where the 001 welcome is the second token on a line
 beginning with the server's name, are both out of reach this way.
@@ -217,7 +238,7 @@ server that speaks only \fBHELO\fR \-\- cannot be written here.
 A line xymonnet cannot resolve refuses the whole entry: an unrecognised
 directive or option, \fBstart\fR with a feature other than \fBtls\fR, a
 second \fBstart tls\fR, \fBoptions ssl\fR together with \fBstart tls\fR,
-or a mistyped \fBuntil\fR. It is reported when the file is read, and the
+a mistyped \fBending\fR, or an \fBexpect code\fR without three digits. It is reported when the file is read, and the
 entry then sends nothing at all \-\- not even a TLS handshake.
 .sp
 Obeying the rest would report green: a dropped step leaves a shorter
