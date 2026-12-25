@@ -18,3 +18,8 @@ record.py speaks the line-oriented protocols and decodes what comes back as
 text, which is right for all of these but telnet: that one negotiates in
 IAC byte sequences, so its transcript was captured raw and is rendered with
 the negotiation decoded and every other non-printable byte as \xNN.
+
+transcripts/pop3s-capa and transcripts/nntp-capabilities, recorded
+2026-12-25, have no .peer file: no shipped entry asks for a multi-line
+block. tests/xymonnet/dialogue-block-realworld.sh replays the transcripts
+themselves, with entries of its own.
