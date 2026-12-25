@@ -26,7 +26,7 @@ register_cleanup "stop_process \$(tr '\n' ' ' < '$work/pids')"
 
 # probe NAME REPLY EXPECT-LINE
 # One entry against one peer: ask, get REPLY, then a second exchange. Leaves
-# xymonnet's output in $out and the colour of the column in $colour.
+# xymonnet's output, without its CRs, in $out and the colour of the column in $colour.
 probe() {
 	local name=$1 reply=$2 expect=$3 port i=0
 
@@ -48,7 +48,7 @@ probe() {
 	printf '127.0.0.1\thost\t# %s\n' "$name" > "$work/home/etc/hosts.cfg"
 
 	out=$(XYMONHOME="$work/home" "$XYMONNET" --no-update --noping --checkresponse \
-		--dns=ip --timeout=4 2>&1 || :)
+		--dns=ip --timeout=4 2>&1 | tr -d '\r' || :)
 	colour=$(first_line "$(grep -oE "host\.$name (green|yellow|red|clear)" <<<"$out" | awk '{print $2}')")
 }
 
@@ -94,5 +94,57 @@ refused codetail  'expect code "250" ending "250 "' 'expect code takes three dig
 # match.
 accepts codeword  'code red\r\n' 'expect code' \
 	'an unquoted word is the text to match'
+
+# --- expect "A" ending dot ---------------------------------------------------
+stuffed='+OK list\r\n..hidden\r\n..\r\nx..y\r\nlast\r\n.\r\n'
+accepts dotblock "$stuffed" 'expect "+OK" ending dot' \
+	'only a line that is a single dot ends the block'
+# The status shows the text as it was before stuffing: one dot off the front of
+# a line, and none anywhere else.
+for line in '.hidden' '.' 'x..y'; do
+	grep -qxF -- "$line" <<<"$out" || fail \
+		"the status does not show the block's line \"$line\":
+$out"
+done
+if grep -qF '..hidden' <<<"$out"; then
+	fail "the status still shows the dot that was added for the transfer:
+$out"
+fi
+
+# A stuffed line cut between its two dots, a second apart, so in two reads.
+split='+OK\r\n."
+hold 1
+send ".cut\r\n.\r\n'
+accepts dotsplit "$split" 'expect "+OK" ending dot' 'a block may take several reads'
+grep -qxF '.cut' <<<"$out" || fail \
+	"a stuffed line that arrived in two reads is not shown unstuffed:
+$out"
+
+# Two blocks in one read, so the first is unstuffed with the second behind it.
+two='+OK\r\n..first\r\n.\r\n+OK\r\n..second\r\n.\r\n'
+accepts dottwo "$two" 'expect "+OK" ending dot
+   expect "+OK" ending dot' 'each expect reads one block'
+for line in '.first' '.second'; do
+	grep -qxF -- "$line" <<<"$out" || fail \
+		"with two blocks in one read, \"$line\" is not shown unstuffed:
+$out"
+done
+
+# A reply behind the block, in the same read, is not part of it.
+accepts dotafter '+OK\r\n.\r\n..plain\r\n' 'expect "+OK" ending dot
+   expect ".."' 'the reply after a block is not stuffed'
+grep -qxF '..plain' <<<"$out" || fail \
+	"a dot was taken off the reply after the block:
+$out"
+
+# The control: the same block, with a quoted dot as the terminator.
+rejects dotstring "$stuffed" 'expect "+OK" ending "."' \
+	'it stops at ..hidden, and the rest is taken for the next reply'
+accepts dotempty '+OK\r\n.\r\n' 'expect "+OK" ending dot' 'a block may be empty'
+rejects dotnone  '+OK\r\n..\r\n' 'expect "+OK" ending dot' \
+	'a stuffed dot is text, so the block never ended'
+
+refused dottypo  'expect "+OK" ending dto' "expect takes only 'ending'"
+refused dottail  'expect "+OK" ending dot more' "expect takes only 'ending'"
 
 pass "each way of saying where a reply ends stops at that end, and a mistyped one is refused"

@@ -101,7 +101,7 @@ for clause in 'ending 220' 'ending "220 " more' 'until "220 "'; do
 	printf '[badending]\n   expect "220" %s\n   port 9\n' "$clause" \
 		> "$work/home/etc/protocols.cfg"
 	out=$(run_xymonnet)
-	grep -qF "expect takes only 'ending' and a quoted string, not: $clause" <<<"$out" || fail \
+	grep -qF "expect takes only 'ending' and a quoted string or dot, not: $clause" <<<"$out" || fail \
 		"'expect \"220\" $clause' was accepted in silence:
 $out"
 done

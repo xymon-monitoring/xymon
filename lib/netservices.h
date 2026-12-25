@@ -40,6 +40,7 @@ typedef struct svcstep_t {
 	int len;
 	unsigned char *ending;		/* expect ... ending "X": end-of-reply marker */
 	int endinglen;
+	int dotblock;			/* expect ... ending dot: the reply is dot-stuffed */
 	struct svcstep_t *next;
 } svcstep_t;
 

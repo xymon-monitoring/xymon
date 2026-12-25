@@ -443,7 +443,7 @@ char *init_tcp_services(void)
 		else if (strncmp(l, "expect ", 7) == 0) {
 			if (first) {
 				unsigned char *txt = NULL, *endtxt = NULL;
-				int txtlen = 0, endinglen = 0, iscode = 0;
+				int txtlen = 0, endinglen = 0, iscode = 0, dotblock = 0;
 				char *arg, *rest;
 				svcstep_t *st;
 
@@ -465,9 +465,13 @@ char *init_tcp_services(void)
 				 * "ending" says where the reply ENDS. Without it an expect
 				 * takes a single line, which is wrong for every protocol that
 				 * answers with several: SMTP and FTP continue with "250-" and
-				 * finish with "250 ", NNTP ends a block with ".", IMAP ends
-				 * with the command tag. Naming the terminator covers all three
-				 * without teaching the parser any of them.
+				 * finish with "250 ", IMAP ends with the command tag. Naming
+				 * the terminator covers them without teaching the parser any.
+				 *
+				 * "ending dot" is the block of POP3 and NNTP. A quoted "."
+				 * would cut it short: a line of text starting with a dot is
+				 * sent with a second one in front, and that is a prefix match
+				 * too.
 				 */
 				rest = skipwhitespace(after_quoted(arg));
 				if (iscode) {
@@ -498,6 +502,11 @@ char *init_tcp_services(void)
 					}
 				}
 				else if ((strncmp(rest, "ending ", 7) == 0) &&
+				    (strcmp(skipwhitespace(rest + 6), "dot") == 0)) {
+					dotblock = 1;
+					getescapestring("\".\\r\\n\"", &endtxt, &endinglen);
+				}
+				else if ((strncmp(rest, "ending ", 7) == 0) &&
 				    (*skipwhitespace(rest + 6) == '"') &&
 				    !*skipwhitespace(after_quoted(skipwhitespace(rest + 6))))
 					getescapestring(skipwhitespace(rest + 6), &endtxt, &endinglen);
@@ -506,7 +515,7 @@ char *init_tcp_services(void)
 					 * "endign" would drop the terminator in silence, leaving
 					 * the expect to take one line out of a multi-line reply.
 					 */
-					errprintf("Service %s: expect takes only 'ending' and a quoted string, not: %s\n",
+					errprintf("Service %s: expect takes only 'ending' and a quoted string or dot, not: %s\n",
 						  first->rec->svcname, rest);
 					first->rec->flags |= TCP_DIALOGUE_BROKEN;
 					for (walk = first->next; (walk); walk = walk->next)
@@ -526,6 +535,7 @@ char *init_tcp_services(void)
 				else if (endtxt) {
 					st->ending = dup_bytes(endtxt, endinglen);
 					st->endinglen = endinglen;
+					st->dotblock = dotblock;
 					if (!st->ending) {
 						errprintf("Service %s: out of memory reading protocols.cfg\n",
 							  first->rec->svcname);
@@ -553,6 +563,7 @@ char *init_tcp_services(void)
 					else if (endtxt) {
 						st->ending = dup_bytes(endtxt, endinglen);
 						st->endinglen = endinglen;
+						st->dotblock = dotblock;
 						if (!st->ending) {
 							errprintf("Service %s: out of memory reading protocols.cfg\n",
 								  walk->rec->svcname);

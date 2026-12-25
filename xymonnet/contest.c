@@ -1318,6 +1318,34 @@ static int ending_matches(unsigned char *line, int linelen, unsigned char *endin
 }
 
 /*
+ * Undo the dot-stuffing of a block that "ending dot" has just read, in the
+ * banner, which is what the status shows: a line of text starting with a dot
+ * was sent with a second one in front (RFC 1939 3, RFC 3977 3.1.1).
+ *
+ * The block is the first LEN bytes of stepbuf, not consumed yet, and stepbuf
+ * is the tail of the banner. That is checked rather than assumed: a banner
+ * that could not grow has dropped a read, and is left as it is.
+ */
+static void unstuff_banner(tcptest_t *item, int len)
+{
+	unsigned char *start, *in, *out, *end;
+
+	if (!item->banner || (item->bannerbytes < item->stepbuflen)) return;
+	start = item->banner + item->bannerbytes - item->stepbuflen;
+	if (memcmp(start, item->stepbuf, item->stepbuflen) != 0) return;
+
+	end = item->banner + item->bannerbytes;
+	for (in = out = start; (in < end); in++) {
+		/* The first line is the status line, which is not stuffed. */
+		if ((in > start) && (in < (start + len)) && (in[-1] == '\n') &&
+		    (in[0] == '.') && ((in + 1) < end) && (in[1] == '.')) continue;
+		*out++ = *in;
+	}
+	*out = '\0';
+	item->bannerbytes = out - item->banner;
+}
+
+/*
  * A source address, from --source-ip= or a test's "@ADDRESS", into SS: IPv4
  * as inet_aton() reads it, short forms such as 127.1 included, as before; or
  * IPv6, with a scope (fe80::1%eth0) where one is given. An IPv4-mapped
@@ -2196,6 +2224,11 @@ restartselect:
 							}
 						}
 
+						/* Before the steps: "ending dot" edits the banner. */
+						if ((res > 0) && item->datacallback) {
+							datadone = item->datacallback(msgbuf, res, item->priv);
+						}
+
 						if (item->svcinfo->flags & TCP_DIALOGUE) {
 							/*
 							 * An EXPECT step is matched against what THIS read
@@ -2351,6 +2384,7 @@ restartselect:
 										}
 
 										if (ready) {
+											if (st->dotblock) unstuff_banner(item, cut);
 											memmove(item->stepbuf, item->stepbuf + cut,
 												item->stepbuflen - cut);
 											item->stepbuflen -= cut;
@@ -2392,10 +2426,6 @@ restartselect:
 									     ((st->type == STEP_EXPECT) ||
 									      (st->type == STEP_STARTIAC)));
 							if (st) wantmoredata = 1;
-						}
-
-						if ((res > 0) && item->datacallback) {
-							datadone = item->datacallback(msgbuf, res, item->priv);
 						}
 
 						if ((res > 0) && item->telnetnegotiate && item->banner) {

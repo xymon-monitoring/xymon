@@ -60,6 +60,7 @@ separating each service-name with a pipe-sign.
 
 .IP "\fBsend\fR \fISTRING\fR"
 .IP "\fBexpect\fR \fISTRING\fR [\fBending\fR \fI\(dqSTRING\(dq\fR]"
+.IP "\fBexpect\fR \fISTRING\fR \fBending dot\fR"
 .IP "\fBexpect code\fR \fI\(dqNNN\(dq\fR"
 Defines the strings to send to the service after a connection is
 established, and the response that is expected. Either of these
@@ -75,8 +76,8 @@ ends:
 \&      expect "250" ending "250 "
 .fi
 .sp
-SMTP and FTP continue with "250\-" and finish with "250 ", NNTP ends a block
-with ".", IMAP with the command tag. Naming the terminator reads to the end
+SMTP and FTP continue with "250\-" and finish with "250 ", IMAP ends with
+the command tag. Naming the terminator reads to the end
 of the reply however it is split across packets; without it the tail would be
 matched as the answer to the next command.
 .sp
@@ -88,6 +89,20 @@ not match either way.
 \fBexpect "250" ending "250 "\fR, for the protocols that answer with a
 three-digit code. The code must be three digits in quotes, with nothing after
 it; anything else refuses the entry.
+.sp
+\fBending dot\fR, without quotes, reads a block as POP3 and NNTP send it: up
+to a line holding a single dot and nothing else, ended by "\er\en".
+.br
+.sp
+.nf
+\&      send "capa\er\en"
+\&      expect "+OK" ending dot
+.fi
+.sp
+In such a block, a line of text that starts with a dot is sent with a second
+dot in front of it. It does not end the block, and the status message shows it
+without the added dot. \fBending "."\fR would stop at that line, because a
+terminator matches the start of a line.
 
 The send- and expect-strings use standard escaping for non-printable
 characters. "\er" represents a carriage-return (ASCII 13), "\en"

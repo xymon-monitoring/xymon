@@ -82,7 +82,10 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
   <dt id="expect"><a class="permalink" href="#expect"><b>expect</b>
     <i>STRING</i> [<b>ending</b> <i>&quot;STRING&quot;</i>]</a></dt>
   <dd></dd>
-  <dt id="expect~2"><a class="permalink" href="#expect~2"><b>expect code</b>
+  <dt id="expect~2"><a class="permalink" href="#expect~2"><b>expect</b>
+    <i>STRING</i> <b>ending dot</b></a></dt>
+  <dd></dd>
+  <dt id="expect~3"><a class="permalink" href="#expect~3"><b>expect code</b>
     <i>&quot;NNN&quot;</i></a></dt>
   <dd>Defines the strings to send to the service after a connection is
       established, and the response that is expected. Either of these may be
@@ -93,10 +96,10 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
     <p class="Pp"></p>
     <pre>      expect &quot;250&quot; ending &quot;250 &quot;</pre>
     <p class="Pp">SMTP and FTP continue with &quot;250-&quot; and finish with
-        &quot;250 &quot;, NNTP ends a block with &quot;.&quot;, IMAP with the
-        command tag. Naming the terminator reads to the end of the reply however
-        it is split across packets; without it the tail would be matched as the
-        answer to the next command.</p>
+        &quot;250 &quot;, IMAP ends with the command tag. Naming the terminator
+        reads to the end of the reply however it is split across packets;
+        without it the tail would be matched as the answer to the next
+      command.</p>
     <p class="Pp">A terminator ending in a space also matches that text at the
         end of a line, so &quot;250 &quot; accepts a last line of
         &quot;250&quot; with no text after it. &quot;250-&quot; does not match
@@ -105,6 +108,17 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
         <b>expect &quot;250&quot; ending &quot;250 &quot;</b>, for the protocols
         that answer with a three-digit code. The code must be three digits in
         quotes, with nothing after it; anything else refuses the entry.</p>
+    <p class="Pp"><b>ending dot</b>, without quotes, reads a block as POP3 and
+        NNTP send it: up to a line holding a single dot and nothing else, ended
+        by &quot;\r\n&quot;.</p>
+    <p class="Pp"></p>
+    <pre>      send &quot;capa\r\n&quot;
+      expect &quot;+OK&quot; ending dot</pre>
+    <p class="Pp">In such a block, a line of text that starts with a dot is sent
+        with a second dot in front of it. It does not end the block, and the
+        status message shows it without the added dot. <b>ending
+        &quot;.&quot;</b> would stop at that line, because a terminator matches
+        the start of a line.</p>
     <p class="Pp">The send- and expect-strings use standard escaping for
         non-printable characters. &quot;\r&quot; represents a carriage-return
         (ASCII 13), &quot;\n&quot; represents a line-feed (ASCII 10),
