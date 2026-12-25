@@ -21,9 +21,9 @@ the SMTP service would be this:
 .sp
 .nf
 \&   [smtp]
-\&      expect "220" ending "220 "
+\&      expect code "220"
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" ending "250 "
+\&      expect code "250"
 \&      options banner
 .fi
 .sp
@@ -60,6 +60,7 @@ separating each service-name with a pipe-sign.
 
 .IP "\fBsend\fR \fISTRING\fR"
 .IP "\fBexpect\fR \fISTRING\fR [\fBending\fR \fI\(dqSTRING\(dq\fR]"
+.IP "\fBexpect code\fR \fI\(dqNNN\(dq\fR"
 Defines the strings to send to the service after a connection is
 established, and the response that is expected. Either of these
 may be omitted, in which case
@@ -82,6 +83,11 @@ matched as the answer to the next command.
 A terminator ending in a space also matches that text at the end of a line,
 so "250 " accepts a last line of "250" with no text after it. "250\-" does
 not match either way.
+.sp
+\fBexpect code "250"\fR is a shorter way to write
+\fBexpect "250" ending "250 "\fR, for the protocols that answer with a
+three-digit code. The code must be three digits in quotes, with nothing after
+it; anything else refuses the entry.
 
 The send- and expect-strings use standard escaping for non-printable
 characters. "\er" represents a carriage-return (ASCII 13), "\en"
@@ -100,14 +106,14 @@ has agreed to it:
 .sp
 .nf
 \&   [submissiontls]
-\&      expect "220" ending "220 "
+\&      expect code "220"
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" ending "250 "
+\&      expect code "250"
 \&      send "starttls\er\en"
 \&      expect "220"
 \&      start tls
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" ending "250 "
+\&      expect code "250"
 \&      port 587
 .fi
 .sp
@@ -217,7 +223,7 @@ server that speaks only \fBHELO\fR \-\- cannot be written here.
 A line xymonnet cannot resolve refuses the whole entry: an unrecognised
 directive or option, \fBstart\fR with a feature other than \fBtls\fR, a
 second \fBstart tls\fR, \fBoptions ssl\fR together with \fBstart tls\fR,
-or a mistyped \fBending\fR. It is reported when the file is read, and the
+a mistyped \fBending\fR, or an \fBexpect code\fR without three digits. It is reported when the file is read, and the
 entry then sends nothing at all \-\- not even a TLS handshake.
 .sp
 Obeying the rest would report green: a dropped step leaves a shorter

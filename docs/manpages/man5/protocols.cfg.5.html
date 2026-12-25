@@ -45,9 +45,9 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
     SMTP service would be this:</p>
 <p class="Pp"></p>
 <pre>   [smtp]
-      expect &quot;220&quot; ending &quot;220 &quot;
+      expect code &quot;220&quot;
       send &quot;ehlo xymonnet\r\n&quot;
-      expect &quot;250&quot; ending &quot;250 &quot;
+      expect code &quot;250&quot;
       options banner</pre>
 <p class="Pp">The lines run in the order they are written, which is the order of
     the conversation: wait for a greeting beginning with &quot;220&quot;, send
@@ -81,6 +81,9 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
   <dd></dd>
   <dt id="expect"><a class="permalink" href="#expect"><b>expect</b>
     <i>STRING</i> [<b>ending</b> <i>&quot;STRING&quot;</i>]</a></dt>
+  <dd></dd>
+  <dt id="expect~2"><a class="permalink" href="#expect~2"><b>expect code</b>
+    <i>&quot;NNN&quot;</i></a></dt>
   <dd>Defines the strings to send to the service after a connection is
       established, and the response that is expected. Either of these may be
       omitted, in which case <i><a href="../man1/xymonnet.1.html">xymonnet</a>(1)</i> will simply not send any data,
@@ -98,6 +101,10 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
         end of a line, so &quot;250 &quot; accepts a last line of
         &quot;250&quot; with no text after it. &quot;250-&quot; does not match
         either way.</p>
+    <p class="Pp"><b>expect code &quot;250&quot;</b> is a shorter way to write
+        <b>expect &quot;250&quot; ending &quot;250 &quot;</b>, for the protocols
+        that answer with a three-digit code. The code must be three digits in
+        quotes, with nothing after it; anything else refuses the entry.</p>
     <p class="Pp">The send- and expect-strings use standard escaping for
         non-printable characters. &quot;\r&quot; represents a carriage-return
         (ASCII 13), &quot;\n&quot; represents a line-feed (ASCII 10),
@@ -114,14 +121,14 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
         after the server has agreed to it:</p>
     <p class="Pp"></p>
     <pre>   [submissiontls]
-      expect &quot;220&quot; ending &quot;220 &quot;
+      expect code &quot;220&quot;
       send &quot;ehlo xymonnet\r\n&quot;
-      expect &quot;250&quot; ending &quot;250 &quot;
+      expect code &quot;250&quot;
       send &quot;starttls\r\n&quot;
       expect &quot;220&quot;
       start tls
       send &quot;ehlo xymonnet\r\n&quot;
-      expect &quot;250&quot; ending &quot;250 &quot;
+      expect code &quot;250&quot;
       port 587</pre>
     <p class="Pp">Plaintext before the line, encrypted after it, on one socket
         -- what SMTP on 25, submission on 587 and IMAP on 143 do, and the only
@@ -235,9 +242,9 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
 <p class="Pp">A line xymonnet cannot resolve refuses the whole entry: an
     unrecognised directive or option, <b>start</b> with a feature other than
     <b>tls</b>, a second <b>start tls</b>, <b>options ssl</b> together with
-    <b>start tls</b>, or a mistyped <b>ending</b>. It is reported when the file
-    is read, and the entry then sends nothing at all -- not even a TLS
-    handshake.</p>
+    <b>start tls</b>, a mistyped <b>ending</b>, or an <b>expect code</b> without
+    three digits. It is reported when the file is read, and the entry then sends
+    nothing at all -- not even a TLS handshake.</p>
 <p class="Pp">Obeying the rest would report green: a dropped step leaves a
     shorter conversation that still succeeds, and <b>options sssl</b> would ask
     for TLS and get a plaintext probe. A refused entry is yellow with the reason

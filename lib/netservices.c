@@ -443,11 +443,23 @@ char *init_tcp_services(void)
 		else if (strncmp(l, "expect ", 7) == 0) {
 			if (first) {
 				unsigned char *txt = NULL, *endtxt = NULL;
-				int txtlen = 0, endinglen = 0;
-				char *rest;
+				int txtlen = 0, endinglen = 0, iscode = 0;
+				char *arg, *rest;
 				svcstep_t *st;
 
-				getescapestring(skipwhitespace(l+6), &txt, &txtlen);
+				/*
+				 * "code" is a keyword only in front of a quoted string: an
+				 * unquoted word has always been taken as the text itself, so
+				 * 'expect code' still matches a reply starting with "code".
+				 */
+				arg = skipwhitespace(l+6);
+				if ((strncmp(arg, "code", 4) == 0) && isspace((int)arg[4]) &&
+				    (*skipwhitespace(arg+4) == '"')) {
+					iscode = 1;
+					arg = skipwhitespace(arg+4);
+				}
+
+				getescapestring(arg, &txt, &txtlen);
 
 				/*
 				 * "ending" says where the reply ENDS. Without it an expect
@@ -457,8 +469,35 @@ char *init_tcp_services(void)
 				 * with the command tag. Naming the terminator covers all three
 				 * without teaching the parser any of them.
 				 */
-				rest = skipwhitespace(after_quoted(skipwhitespace(l+6)));
-				if ((strncmp(rest, "ending ", 7) == 0) &&
+				rest = skipwhitespace(after_quoted(arg));
+				if (iscode) {
+					/*
+					 * The reply of SMTP and FTP, where the terminator follows
+					 * from the code: "250-" goes on, "250 " ends. So it is
+					 * derived here, and the driver sees an ordinary "ending".
+					 */
+					if ((txtlen == 3) && (strspn((char *)txt, "0123456789") == 3) && !*rest) {
+						endtxt = dup_bytes((unsigned char *)"nnn ", 4);
+						if (endtxt) {
+							memcpy(endtxt, txt, 3);
+							endinglen = 4;
+						}
+						else {
+							errprintf("Service %s: out of memory reading protocols.cfg\n",
+								  first->rec->svcname);
+						}
+					}
+					else {
+						errprintf("Service %s: expect code takes three digits in quotes and nothing after them, not: %s\n",
+							  first->rec->svcname, arg);
+					}
+					if (!endtxt) {
+						first->rec->flags |= TCP_DIALOGUE_BROKEN;
+						for (walk = first->next; (walk); walk = walk->next)
+							walk->rec->flags |= TCP_DIALOGUE_BROKEN;
+					}
+				}
+				else if ((strncmp(rest, "ending ", 7) == 0) &&
 				    (*skipwhitespace(rest + 6) == '"') &&
 				    !*skipwhitespace(after_quoted(skipwhitespace(rest + 6))))
 					getescapestring(skipwhitespace(rest + 6), &endtxt, &endinglen);
