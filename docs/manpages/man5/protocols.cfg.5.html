@@ -45,9 +45,9 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
     SMTP service would be this:</p>
 <p class="Pp"></p>
 <pre>   [smtp]
-      expect &quot;220&quot; until &quot;220 &quot;
+      expect &quot;220&quot; ending &quot;220 &quot;
       send &quot;ehlo xymonnet\r\n&quot;
-      expect &quot;250&quot; until &quot;250 &quot;
+      expect &quot;250&quot; ending &quot;250 &quot;
       options banner</pre>
 <p class="Pp">The lines run in the order they are written, which is the order of
     the conversation: wait for a greeting beginning with &quot;220&quot;, send
@@ -80,7 +80,7 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
     <i>STRING</i></a></dt>
   <dd></dd>
   <dt id="expect"><a class="permalink" href="#expect"><b>expect</b>
-    <i>STRING</i></a></dt>
+    <i>STRING</i> [<b>ending</b> <i>&quot;STRING&quot;</i>]</a></dt>
   <dd>Defines the strings to send to the service after a connection is
       established, and the response that is expected. Either of these may be
       omitted, in which case <i><a href="../man1/xymonnet.1.html">xymonnet</a>(1)</i> will simply not send any data,
@@ -88,7 +88,7 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
     <p class="Pp">An <b>expect</b> takes one line. Where a reply runs to
         several, say where it ends:</p>
     <p class="Pp"></p>
-    <pre>      expect &quot;250&quot; until &quot;250 &quot;</pre>
+    <pre>      expect &quot;250&quot; ending &quot;250 &quot;</pre>
     <p class="Pp">SMTP and FTP continue with &quot;250-&quot; and finish with
         &quot;250 &quot;, NNTP ends a block with &quot;.&quot;, IMAP with the
         command tag. Naming the terminator reads to the end of the reply however
@@ -114,14 +114,14 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
         after the server has agreed to it:</p>
     <p class="Pp"></p>
     <pre>   [submissiontls]
-      expect &quot;220&quot; until &quot;220 &quot;
+      expect &quot;220&quot; ending &quot;220 &quot;
       send &quot;ehlo xymonnet\r\n&quot;
-      expect &quot;250&quot; until &quot;250 &quot;
+      expect &quot;250&quot; ending &quot;250 &quot;
       send &quot;starttls\r\n&quot;
       expect &quot;220&quot;
       start tls
       send &quot;ehlo xymonnet\r\n&quot;
-      expect &quot;250&quot; until &quot;250 &quot;
+      expect &quot;250&quot; ending &quot;250 &quot;
       port 587</pre>
     <p class="Pp">Plaintext before the line, encrypted after it, on one socket
         -- what SMTP on 25, submission on 587 and IMAP on 143 do, and the only
@@ -212,8 +212,8 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
     steps rather than write ones that will wait for a terminator that never
     comes.</p>
 <p class="Pp">Matching is anchored: <b>expect</b> compares the start of the
-    reply, and <b>until</b> the start of a line. A token appearing anywhere else
-    cannot be reached. <b>[oratns]</b>, whose useful payload follows a
+    reply, and <b>ending</b> the start of a line. A token appearing anywhere
+    else cannot be reached. <b>[oratns]</b>, whose useful payload follows a
     length-prefixed packet header, and <b>[ircd]</b>, where the 001 welcome is
     the second token on a line beginning with the server's name, are both out of
     reach this way.</p>
@@ -235,7 +235,7 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
 <p class="Pp">A line xymonnet cannot resolve refuses the whole entry: an
     unrecognised directive or option, <b>start</b> with a feature other than
     <b>tls</b>, a second <b>start tls</b>, <b>options ssl</b> together with
-    <b>start tls</b>, or a mistyped <b>until</b>. It is reported when the file
+    <b>start tls</b>, or a mistyped <b>ending</b>. It is reported when the file
     is read, and the entry then sends nothing at all -- not even a TLS
     handshake.</p>
 <p class="Pp">Obeying the rest would report green: a dropped step leaves a

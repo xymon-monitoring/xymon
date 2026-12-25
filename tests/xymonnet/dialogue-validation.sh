@@ -79,19 +79,32 @@ $out"
 # which was a contradiction only because the keyword existed. Which entries are
 # deliberately stepless is pinned in protocols-stepless.sh instead.
 
-# --- a mistyped "until" ------------------------------------------------------
+# --- a mistyped "ending" -----------------------------------------------------
 cat > "$work/home/etc/protocols.cfg" <<'CFG'
-[baduntil]
-   expect "220" untill "220 "
+[badending]
+   expect "220" endign "220 "
    options banner
    port 9
 CFG
 out=$(run_xymonnet)
-grep -qi "expect takes only 'until'" <<<"$out" || fail \
-	"'untill' was accepted. The terminator is silently dropped with it, so the
+grep -qi "expect takes only 'ending'" <<<"$out" || fail \
+	"'endign' was accepted. The terminator is silently dropped with it, so the
 expect takes a single line, matches the first of a multi-line reply, and
 leaves the rest for the next step:
 $out"
+
+# --- "ending" without its quotes, or with something after them ----------------
+#
+# and "until", the word it replaced: an entry still using it has to be told,
+# not run with a terminator it does not have.
+for clause in 'ending 220' 'ending "220 " more' 'until "220 "'; do
+	printf '[badending]\n   expect "220" %s\n   port 9\n' "$clause" \
+		> "$work/home/etc/protocols.cfg"
+	out=$(run_xymonnet)
+	grep -qF "expect takes only 'ending' and a quoted string, not: $clause" <<<"$out" || fail \
+		"'expect \"220\" $clause' was accepted in silence:
+$out"
+done
 
 # --- and the shipped file must be quiet -------------------------------------
 cp "$root/xymonnet/protocols.cfg" "$work/home/etc/protocols.cfg"

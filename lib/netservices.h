@@ -38,8 +38,8 @@ typedef struct svcstep_t {
 	int type;
 	unsigned char *text;
 	int len;
-	unsigned char *until;		/* expect ... until "X": end-of-reply marker */
-	int untillen;
+	unsigned char *ending;		/* expect ... ending "X": end-of-reply marker */
+	int endinglen;
 	struct svcstep_t *next;
 } svcstep_t;
 

@@ -134,7 +134,7 @@ static void free_svcsteps(svcinfo_t *rec)
 		svcstep_t *next = st->next;
 
 		if (st->text)  xfree(st->text);
-		if (st->until) xfree(st->until);
+		if (st->ending) xfree(st->ending);
 		xfree(st);
 		st = next;
 	}
@@ -442,15 +442,15 @@ char *init_tcp_services(void)
 		}
 		else if (strncmp(l, "expect ", 7) == 0) {
 			if (first) {
-				unsigned char *txt = NULL, *untiltxt = NULL;
-				int txtlen = 0, untillen = 0;
+				unsigned char *txt = NULL, *endtxt = NULL;
+				int txtlen = 0, endinglen = 0;
 				char *rest;
 				svcstep_t *st;
 
 				getescapestring(skipwhitespace(l+6), &txt, &txtlen);
 
 				/*
-				 * "until" says where the reply ENDS. Without it an expect
+				 * "ending" says where the reply ENDS. Without it an expect
 				 * takes a single line, which is wrong for every protocol that
 				 * answers with several: SMTP and FTP continue with "250-" and
 				 * finish with "250 ", NNTP ends a block with ".", IMAP ends
@@ -458,14 +458,16 @@ char *init_tcp_services(void)
 				 * without teaching the parser any of them.
 				 */
 				rest = skipwhitespace(after_quoted(skipwhitespace(l+6)));
-				if (strncmp(rest, "until ", 6) == 0)
-					getescapestring(skipwhitespace(rest + 5), &untiltxt, &untillen);
+				if ((strncmp(rest, "ending ", 7) == 0) &&
+				    (*skipwhitespace(rest + 6) == '"') &&
+				    !*skipwhitespace(after_quoted(skipwhitespace(rest + 6))))
+					getescapestring(skipwhitespace(rest + 6), &endtxt, &endinglen);
 				else if (*rest) {
 					/*
-					 * "untill" would drop the terminator in silence, leaving
+					 * "endign" would drop the terminator in silence, leaving
 					 * the expect to take one line out of a multi-line reply.
 					 */
-					errprintf("Service %s: expect takes only 'until', not: %s\n",
+					errprintf("Service %s: expect takes only 'ending' and a quoted string, not: %s\n",
 						  first->rec->svcname, rest);
 					first->rec->flags |= TCP_DIALOGUE_BROKEN;
 					for (walk = first->next; (walk); walk = walk->next)
@@ -482,13 +484,13 @@ char *init_tcp_services(void)
 						  first->rec->svcname);
 					first->rec->flags |= TCP_DIALOGUE_BROKEN;
 				}
-				else if (untiltxt) {
-					st->until = dup_bytes(untiltxt, untillen);
-					st->untillen = untillen;
-					if (!st->until) {
+				else if (endtxt) {
+					st->ending = dup_bytes(endtxt, endinglen);
+					st->endinglen = endinglen;
+					if (!st->ending) {
 						errprintf("Service %s: out of memory reading protocols.cfg\n",
 							  first->rec->svcname);
-						st->untillen = 0;
+						st->endinglen = 0;
 						first->rec->flags |= TCP_DIALOGUE_BROKEN;
 					}
 				}
@@ -509,18 +511,18 @@ char *init_tcp_services(void)
 							  walk->rec->svcname);
 						walk->rec->flags |= TCP_DIALOGUE_BROKEN;
 					}
-					else if (untiltxt) {
-						st->until = dup_bytes(untiltxt, untillen);
-						st->untillen = untillen;
-						if (!st->until) {
+					else if (endtxt) {
+						st->ending = dup_bytes(endtxt, endinglen);
+						st->endinglen = endinglen;
+						if (!st->ending) {
 							errprintf("Service %s: out of memory reading protocols.cfg\n",
 								  walk->rec->svcname);
-							st->untillen = 0;
+							st->endinglen = 0;
 							walk->rec->flags |= TCP_DIALOGUE_BROKEN;
 						}
 					}
 				}
-				if (untiltxt) xfree(untiltxt);
+				if (endtxt) xfree(endtxt);
 				/* As above: only the first expect keeps its buffer. */
 				if (first->rec->exptext != txt) xfree(txt);
 			}

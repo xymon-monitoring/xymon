@@ -132,7 +132,7 @@ printf '%s\n' 'send "220 mx\r\n250 preloaded\r\n"' 'recvany' \
 	      'send "500 EHLO rejected\r\n"' 'hangup' > "$work/script.1d"
 port=$(new_peer 1d)
 
-printf '[stale]\n   expect "220" until "220 "\n   send "ehlo xymonnet\\r\\n"\n   expect "250" until "250 "\n   port %s\n' \
+printf '[stale]\n   expect "220" ending "220 "\n   send "ehlo xymonnet\\r\\n"\n   expect "250" ending "250 "\n   port %s\n' \
 	"$port" > "$work/home/etc/protocols.cfg"
 printf '127.0.0.1\thost1d\t# stale\n' > "$work/home/etc/hosts.cfg"
 

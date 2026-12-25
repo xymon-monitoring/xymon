@@ -21,9 +21,9 @@ the SMTP service would be this:
 .sp
 .nf
 \&   [smtp]
-\&      expect "220" until "220 "
+\&      expect "220" ending "220 "
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" until "250 "
+\&      expect "250" ending "250 "
 \&      options banner
 .fi
 .sp
@@ -59,7 +59,7 @@ you may list these in a single "[ssh|ssh1|ssh2]" definition,
 separating each service-name with a pipe-sign.
 
 .IP "\fBsend\fR \fISTRING\fR"
-.IP "\fBexpect\fR \fISTRING\fR"
+.IP "\fBexpect\fR \fISTRING\fR [\fBending\fR \fI\(dqSTRING\(dq\fR]"
 Defines the strings to send to the service after a connection is
 established, and the response that is expected. Either of these
 may be omitted, in which case
@@ -71,7 +71,7 @@ ends:
 .br
 .sp
 .nf
-\&      expect "250" until "250 "
+\&      expect "250" ending "250 "
 .fi
 .sp
 SMTP and FTP continue with "250\-" and finish with "250 ", NNTP ends a block
@@ -100,14 +100,14 @@ has agreed to it:
 .sp
 .nf
 \&   [submissiontls]
-\&      expect "220" until "220 "
+\&      expect "220" ending "220 "
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" until "250 "
+\&      expect "250" ending "250 "
 \&      send "starttls\er\en"
 \&      expect "220"
 \&      start tls
 \&      send "ehlo xymonnet\er\en"
-\&      expect "250" until "250 "
+\&      expect "250" ending "250 "
 \&      port 587
 .fi
 .sp
@@ -198,7 +198,7 @@ has none. Leave such a service its \fBport\fR and no steps rather than write
 ones that will wait for a terminator that never comes.
 .sp
 Matching is anchored: \fBexpect\fR compares the start of the reply, and
-\fBuntil\fR the start of a line. A token appearing anywhere else cannot be
+\fBending\fR the start of a line. A token appearing anywhere else cannot be
 reached. \fB[oratns]\fR, whose useful payload follows a length-prefixed packet
 header, and \fB[ircd]\fR, where the 001 welcome is the second token on a line
 beginning with the server's name, are both out of reach this way.
@@ -217,7 +217,7 @@ server that speaks only \fBHELO\fR \-\- cannot be written here.
 A line xymonnet cannot resolve refuses the whole entry: an unrecognised
 directive or option, \fBstart\fR with a feature other than \fBtls\fR, a
 second \fBstart tls\fR, \fBoptions ssl\fR together with \fBstart tls\fR,
-or a mistyped \fBuntil\fR. It is reported when the file is read, and the
+or a mistyped \fBending\fR. It is reported when the file is read, and the
 entry then sends nothing at all \-\- not even a TLS handshake.
 .sp
 Obeying the rest would report green: a dropped step leaves a shorter
