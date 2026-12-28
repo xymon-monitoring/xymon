@@ -1,0 +1,12 @@
+xymond_alert -- mail alerts run the mail command without a shell
+----------------------------------------------------------------
+
+xymond_alert now starts the MAIL or MAILC command directly: the setting
+is a program and its options, and the subject and recipients are passed to
+it as arguments. It is no longer built into a command line and run through a
+shell.
+
+An admin whose MAIL or MAILC in xymonserver.cfg relied on a shell -- a pipe,
+a redirection, a variable or command substitution -- now wraps that in a
+script of their own and names the script in the setting. A plain program with
+options, such as the default "mail -s", is unaffected.
