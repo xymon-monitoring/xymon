@@ -710,7 +710,10 @@ char *check_downtime(char *hostname, char *testname)
 
 				onesvc = strtok_r(s1, ",", &buf);
 				while (onesvc) {
-					if (strcmp(onesvc, testname) == 0) return cause;
+					/* A named service matches only a message that carries a
+					   test name; one without a test (host.<empty>) matches no
+					   specific service, though a later "*" line still can. */
+					if (testname && (strcmp(onesvc, testname) == 0)) return cause;
 					onesvc = strtok_r(NULL, ",", &buf);
 				}
 
