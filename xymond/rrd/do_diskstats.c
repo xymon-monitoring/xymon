@@ -104,6 +104,53 @@ static int do_diskstats_iostat(char *hostname, char *testname, char *classname, 
 	return 0;
 }
 
+/* FreeBSD passthrough (passN) and memory disks (mdN) are not real drives; kept
+ * out of the shared pseudo list because Linux's mdN is a real RAID array. */
+static int diskstats_is_freebsd_pseudo(const char *n)
+{
+	return ((strncmp(n, "pass", 4) == 0 && isdigit((int)n[4])) ||
+		(strncmp(n, "md", 2) == 0   && isdigit((int)n[2])));
+}
+
+/* FreeBSD "iostat -x -I": one row per drive, every drive listed, e.g.
+ *   device   r/i   w/i   kr/i   kw/i qlen tsvc_t/i sb/i
+ * With -I these are totals since boot: r/i and w/i are transfer counts and
+ * kr/i and kw/i are kilobytes, so they feed the DERIVE counters directly
+ * (bytes = KB x 1024). iostat is per drive, not per partition; the cd/fd
+ * pseudo-devices and FreeBSD's pass/md are dropped. The columns are floats
+ * even for counts, so each is read as one and rounded. */
+static int do_diskstats_freebsd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
+{
+	char *bol, *eoln;
+	int ndev = 0;
+
+	if (diskstats_tpl == NULL) diskstats_tpl = setup_template(diskstats_params);
+
+	bol = msg;
+	while (bol && *bol && ndev < DISKSTATS_MAXDEV) {
+		char dev[DISKSTATS_NAMEMAX];
+		double ri, wi, kri, kwi;
+
+		eoln = strchr(bol, '\n'); if (eoln) *eoln = '\0';
+
+		if ((sscanf(bol, "%63s %lf %lf %lf %lf", dev, &ri, &wi, &kri, &kwi) == 5)
+		    && diskstats_name_ok(dev) && !diskstats_is_pseudo(dev)
+		    && !diskstats_is_freebsd_pseudo(dev)) {
+			unsigned long long rbytes = (unsigned long long)(kri * 1024.0 + 0.5);
+			unsigned long long wbytes = (unsigned long long)(kwi * 1024.0 + 0.5);
+
+			setupfn2("%s.%s.rrd", "diskio", dev);
+			snprintf(rrdvalues, sizeof(rrdvalues), "%d:%llu:%llu:%llu:%llu",
+				 (int)tstamp, (unsigned long long)(ri + 0.5), (unsigned long long)(wi + 0.5), rbytes, wbytes);
+			create_and_update_rrd(hostname, testname, classname, pagepaths, diskstats_params, diskstats_tpl);
+			ndev++;
+		}
+
+		if (eoln) { *eoln = '\n'; bol = eoln + 1; } else bol = NULL;
+	}
+	return 0;
+}
+
 int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
 {
 	/*
@@ -120,6 +167,8 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 	char *bol, *eoln;
 
 	/* NetBSD and the other BSDs send "iostat -x -I" here, not /proc/diskstats. */
+	if (strstr(msg, "kr/i"))
+		return do_diskstats_freebsd(hostname, testname, classname, pagepaths, msg, tstamp);
 	if (strstr(msg, "read KB/t"))
 		return do_diskstats_iostat(hostname, testname, classname, pagepaths, msg, tstamp);
 
