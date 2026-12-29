@@ -1,0 +1,14 @@
+diskstats -- OpenBSD combined disk I/O graphs from iostat -D
+------------------------------------------------------------
+
+The OpenBSD client now sends "iostat -D -I" in the [diskstats] section. Unlike
+the other platforms, OpenBSD's iostat reports read and write combined per drive
+(no CLI exposes the split), so xymond records the combined totals as
+diskiocomb.<drive>.rrd -- two DERIVE datasets, ops and bytes -- on a separate
+"Disk I/O (read+write combined)" graph rather than the per-read/write diskio
+graph. cd/fd pseudo-devices are dropped.
+
+Both ends must be upgraded: an older client sends no [diskstats], and an older
+server ignores it. An upgrade does not replace an installed graphs.cfg or
+xymonserver.cfg, so copy the [diskiocomb] graph block and add "diskiocomb" to
+GRAPHS to see it on an existing install.

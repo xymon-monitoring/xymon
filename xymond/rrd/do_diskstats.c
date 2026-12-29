@@ -209,6 +209,52 @@ static int do_diskstats_kstat(char *hostname, char *testname, char *classname, c
 	return 0;
 }
 
+/* OpenBSD "iostat -D -I" reports combined read+write per drive (no CLI splits
+ * them), so its totals go to a separate 2-dataset graph, not diskio. */
+static char *diskiocomb_params[] = { "DS:ops:DERIVE:600:0:U", "DS:bytes:DERIVE:600:0:U", NULL };
+static void *diskiocomb_tpl = NULL;
+
+/* OpenBSD "iostat -D -I" is columnar: a row of drive names, a repeated
+ * "KB xfr time" sub-header, then one totals row with three fields per drive
+ * (KB total, xfr transfers, time). We record ops = xfr and bytes = KB x 1024 as
+ * diskiocomb.<drive>.rrd. cd/fd pseudo-devices are dropped. Only the single -I
+ * block is handled (the common few-disk case; no column wrapping). */
+static int do_diskstats_openbsd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
+{
+	char *bol, *eoln;
+	char *line[32];
+	char *devs[DISKSTATS_MAXDEV], *val[DISKSTATS_MAXDEV * 3];
+	int nl = 0, nd = 0, nv = 0, h, i;
+	char *p;
+
+	if (diskiocomb_tpl == NULL) diskiocomb_tpl = setup_template(diskiocomb_params);
+
+	bol = msg;
+	while (bol && *bol && nl < 32) {
+		eoln = strchr(bol, '\n'); if (eoln) *eoln = '\0';
+		line[nl++] = bol;
+		bol = eoln ? eoln + 1 : NULL;
+	}
+
+	/* the sub-header line carries "xfr time"; names are above it, totals below */
+	for (h = 0; h < nl; h++) if (strstr(line[h], "xfr") && strstr(line[h], "time")) break;
+	if (h == 0 || h + 1 >= nl) return 0;
+
+	for (p = strtok(line[h-1], " \t"); p && nd < DISKSTATS_MAXDEV;       p = strtok(NULL, " \t")) devs[nd++] = p;
+	for (p = strtok(line[h+1], " \t"); p && nv < DISKSTATS_MAXDEV * 3;   p = strtok(NULL, " \t")) val[nv++]  = p;
+
+	for (i = 0; i < nd && (i*3 + 1) < nv; i++) {
+		unsigned long long ops, bytes;
+		if (!diskstats_name_ok(devs[i]) || diskstats_is_pseudo(devs[i])) continue;
+		ops   = (unsigned long long)(strtod(val[i*3 + 1], NULL) + 0.5);
+		bytes = (unsigned long long)(strtod(val[i*3 + 0], NULL) * 1024.0 + 0.5);
+		setupfn2("%s.%s.rrd", "diskiocomb", devs[i]);
+		snprintf(rrdvalues, sizeof(rrdvalues), "%d:%llu:%llu", (int)tstamp, ops, bytes);
+		create_and_update_rrd(hostname, testname, classname, pagepaths, diskiocomb_params, diskiocomb_tpl);
+	}
+	return 0;
+}
+
 int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
 {
 	/*
@@ -231,6 +277,8 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 		return do_diskstats_freebsd(hostname, testname, classname, pagepaths, msg, tstamp);
 	if (strstr(msg, "read KB/t"))
 		return do_diskstats_iostat(hostname, testname, classname, pagepaths, msg, tstamp);
+	if (strstr(msg, "xfr time"))
+		return do_diskstats_openbsd(hostname, testname, classname, pagepaths, msg, tstamp);
 
 	if (diskstats_tpl == NULL) diskstats_tpl = setup_template(diskstats_params);
 
