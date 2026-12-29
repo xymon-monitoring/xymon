@@ -147,6 +147,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *dfstr;
 	char *inodestr;
 	char *freestr;
+	char *meminfostr;
 	char *msgsstr;
 	char *netstatstr;
 	char *vmstatstr;
@@ -155,6 +156,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *mdstatstr;
 
 	char fromline[1024];
+	int memreported = 0;
 
 	snprintf(fromline, sizeof(fromline), "\nStatus message received from %s\n", sender);
 
@@ -170,6 +172,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	dfstr = getdata("df");
 	inodestr = getdata("inode");
 	freestr = getdata("free");
+	meminfostr = getdata("meminfo");
 	msgsstr = getdata("msgs");
 	netstatstr = getdata("netstat");
 	ifstatstr = getdata("ifstat");
@@ -243,7 +246,49 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	 * 
 	 */
 		
-	if (freestr) {
+	/*
+	 * Prefer raw /proc/meminfo when the client sends it ([meminfo]). Unlike the
+	 * "free" command, its columns never shift: Physical used is MemTotal-MemFree
+	 * (buff/cache counts as used, as the old "free" reported and thresholds
+	 * expect), Actual used is MemTotal-MemAvailable. This avoids the procps-ng
+	 * 4.0.1 "used = total - available" change, under which "used + buff/cache"
+	 * could exceed total and report over 100%% (issue #1119). An older client,
+	 * or a kernel too old for MemAvailable, falls through to the "free" parse.
+	 */
+	if (meminfostr) {
+		char *q;
+		long memtotal = -1, memfree = -1, memavail = -1, swaptotal = -1, swapfree = -1;
+
+		if ((q = strstr(meminfostr, "MemTotal:")))     sscanf(q, "MemTotal: %ld", &memtotal);
+		if ((q = strstr(meminfostr, "MemFree:")))      sscanf(q, "MemFree: %ld", &memfree);
+		if ((q = strstr(meminfostr, "MemAvailable:"))) sscanf(q, "MemAvailable: %ld", &memavail);
+		if ((q = strstr(meminfostr, "SwapTotal:")))    sscanf(q, "SwapTotal: %ld", &swaptotal);
+		if ((q = strstr(meminfostr, "SwapFree:")))     sscanf(q, "SwapFree: %ld", &swapfree);
+
+		if (memtotal >= 0 && memfree >= 0 && memavail >= 0) {
+			long memswaptotal = -1, memswapused = -1;
+			long memphysused = (memtotal - memfree) / 1024;
+			long memactused  = (memtotal - memavail) / 1024; if (memactused < 0) memactused = 0;
+			if (swaptotal >= 0 && swapfree >= 0) {
+				memswaptotal = swaptotal / 1024;
+				memswapused  = (swaptotal - swapfree) / 1024;
+			}
+			unix_memory_report(hostname, clienttype, os, hinfo, fromline, timestr,
+					   memtotal / 1024, memphysused,
+					   memtotal / 1024, memactused,
+					   memswaptotal, memswapused);
+			memreported = 1;  /* reported; skip the free fallback below */
+		}
+	}
+
+	/*
+	 * Fall back to the cooked "free" parse when /proc/meminfo did not yield a
+	 * report: section absent (older client), or present but unusable (empty, or
+	 * a kernel too old for MemAvailable). meminfostr cannot carry this: NULL
+	 * already means "no [meminfo]", and a usable section is non-NULL yet must
+	 * skip free -- so a separate flag records whether a report was sent (#1119).
+	 */
+	if (!memreported && freestr) {
 		char *p;
 		long memphystotal, memphysused, memphysfree,
 		     memacttotal, memactused, memactfree,
@@ -282,7 +327,11 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 				memacttotal = memphystotal;
 				memactfree /= 1024;
 				memactused = memacttotal - memactfree; if (memactused < 0) memactused = 0;
-				memphysused += (buffcache / 1024);
+				/* Physical used = non-free memory (total - free), as the old "free" and
+				 * busybox report. The new-procps "used" column is total-available, so the
+				 * previous "used + buff/cache" double-counted cache and could exceed total
+				 * (#1119); total - free is right for every free/busybox version. */
+				memphysused = memphystotal - memphysfree;
 
 			}
 		}
