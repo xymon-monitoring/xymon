@@ -1,0 +1,23 @@
+diskstats -- NetBSD per-device disk I/O graphs from iostat -x -I
+----------------------------------------------------------------
+
+The NetBSD client now sends "iostat -x -I" in the [diskstats] section, and
+xymond records per-drive read/write operations and bytes as diskio.<drive>.rrd
+(DERIVE counters), on the same Disk I/O graph the Linux /proc/diskstats feed
+uses. iostat lists whole drives (ld0, wd0, sd0, ...) and GPT wedges (dk0, dk1,
+...); the cd and fd pseudo-devices are dropped. A wedge is a slice of its parent
+disk that iostat counts again under its own name, so wedges are stored as
+diskiopart.<wedge>.rrd on a separate "Disk I/O (partitions)" graph -- kept, but
+never on the same graph as the whole disks, so a disk and its wedges are not
+summed into a doubled figure. The byte figures come from iostat's MB column, a
+two-decimal float, so they are coarser than Linux's exact counters. A wedge's
+dk number is not a stable identity: adding or removing a disk renumbers the
+wedges, so diskiopart.dk0.rrd can afterwards hold a different partition's
+figures. The GPT label is the stable name; naming the wedge graphs by it is
+left for a later change.
+
+Both ends must be upgraded: an older client sends no [diskstats], and an older
+server ignores it. As with the Linux feed, an upgrade does not replace an
+installed graphs.cfg or xymonserver.cfg, so copy the [diskio] and [diskiopart]
+graph blocks and add "diskio" and "diskiopart" to GRAPHS to see them on an
+existing install.
