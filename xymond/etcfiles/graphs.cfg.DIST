@@ -473,14 +473,14 @@
 	YAXIS Average blocks/s
 	DEF:bi=vmstat.rrd:dsk_bi:AVERAGE
 	DEF:bo=vmstat.rrd:dsk_bo:AVERAGE
-	LINE2:bi#0000FF:Blocks sent to a block device
-	LINE2:bo#00FF00:Blocks received from a block device
+	LINE2:bi#0000FF:Blocks received from a block device
+	LINE2:bo#00FF00:Blocks sent to a block device
 	COMMENT:\n
-	GPRINT:bi:LAST:Blocks sent to a block device        \: %5.1lf (cur)
+	GPRINT:bi:LAST:Blocks received from a block device  \: %5.1lf (cur)
 	GPRINT:bi:MAX: \: %5.1lf (max)
 	GPRINT:bi:MIN: \: %5.1lf (min)
 	GPRINT:bi:AVERAGE: \: %5.1lf (avg)\n
-	GPRINT:bo:LAST:Blocks received from a block device  \: %5.1lf (cur)
+	GPRINT:bo:LAST:Blocks sent to a block device        \: %5.1lf (cur)
 	GPRINT:bo:MAX: \: %5.1lf (max)
 	GPRINT:bo:MIN: \: %5.1lf (min)
 	GPRINT:bo:AVERAGE: \: %5.1lf (avg)\n
