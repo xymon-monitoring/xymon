@@ -35,6 +35,7 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *topstr;
 	char *dfstr;
 	char *inodestr;
+	char *diskstatsstr;
 	char *meminfostr;
 	char *swapusagestr;
 	char *msgsstr;
@@ -63,6 +64,7 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 	netstatstr = getdata("netstat");
 	ifstatstr = getdata("ifstat");
 	portsstr = getdata("ports");
+	diskstatsstr = getdata("diskstats");
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
@@ -82,6 +84,7 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	unix_netstat_report(hostname, clienttype, os, hinfo, fromline, timestr, netstatstr);
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
+	unix_diskstats_report(hostname, clienttype, os, hinfo, fromline, timestr, diskstatsstr);
 	/* No vmstat on Darwin */
 
 	if (meminfostr) {

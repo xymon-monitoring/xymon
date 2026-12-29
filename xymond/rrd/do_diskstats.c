@@ -255,6 +255,57 @@ static int do_diskstats_openbsd(char *hostname, char *testname, char *classname,
 	return 0;
 }
 
+/* macOS: "ioreg -rc IOBlockStorageDriver -l -w0 -d 2". The physical disk's driver
+ * publishes a Statistics dict carrying "Bytes (Read)". APFS containers/volumes,
+ * further down than that command goes, publish a different one (keys like "Bytes
+ * read from block device"), which we skip. The whole-disk "BSD Name" (disk0) is the first BSD Name after that
+ * dict. Counters are cumulative, so they feed the DERIVE datasets directly. */
+static unsigned long long ioreg_stat(const char *line, const char *key)
+{
+	char *p = strstr(line, key);
+	return p ? strtoull(p + strlen(key), NULL, 10) : 0;
+}
+
+static int do_diskstats_ioreg(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
+{
+	char *bol, *eoln, *p;
+	unsigned long long rops = 0, wops = 0, rbytes = 0, wbytes = 0;
+	int pending = 0, ndev = 0;
+
+	if (diskstats_tpl == NULL) diskstats_tpl = setup_template(diskstats_params);
+
+	bol = msg;
+	while (bol && *bol && ndev < DISKSTATS_MAXDEV) {
+		eoln = strchr(bol, '\n'); if (eoln) *eoln = '\0';
+
+		if (strstr(bol, "\"Bytes (Read)\"=")) {
+			rbytes = ioreg_stat(bol, "\"Bytes (Read)\"=");
+			wbytes = ioreg_stat(bol, "\"Bytes (Write)\"=");
+			rops   = ioreg_stat(bol, "\"Operations (Read)\"=");
+			wops   = ioreg_stat(bol, "\"Operations (Write)\"=");
+			pending = 1;
+		}
+		else if (pending && (p = strstr(bol, "\"BSD Name\" = \"")) != NULL) {
+			char dev[DISKSTATS_NAMEMAX];
+			int i = 0;
+			p += strlen("\"BSD Name\" = \"");
+			while (*p && *p != '"' && i < (int)sizeof(dev) - 1) dev[i++] = *p++;
+			dev[i] = '\0';
+			if (diskstats_name_ok(dev) && !diskstats_is_pseudo(dev)) {
+				setupfn2("%s.%s.rrd", "diskio", dev);
+				snprintf(rrdvalues, sizeof(rrdvalues), "%d:%llu:%llu:%llu:%llu",
+					 (int)tstamp, rops, wops, rbytes, wbytes);
+				create_and_update_rrd(hostname, testname, classname, pagepaths, diskstats_params, diskstats_tpl);
+				ndev++;
+			}
+			pending = 0;
+		}
+
+		if (eoln) { *eoln = '\n'; bol = eoln + 1; } else bol = NULL;
+	}
+	return 0;
+}
+
 int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
 {
 	/*
@@ -279,6 +330,8 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 		return do_diskstats_iostat(hostname, testname, classname, pagepaths, msg, tstamp);
 	if (strstr(msg, "xfr time"))
 		return do_diskstats_openbsd(hostname, testname, classname, pagepaths, msg, tstamp);
+	if (strstr(msg, "Bytes (Read)"))
+		return do_diskstats_ioreg(hostname, testname, classname, pagepaths, msg, tstamp);
 
 	if (diskstats_tpl == NULL) diskstats_tpl = setup_template(diskstats_params);
 

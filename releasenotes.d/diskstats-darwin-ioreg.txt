@@ -1,0 +1,14 @@
+diskstats -- macOS per-device disk I/O graphs from ioreg
+--------------------------------------------------------
+
+The macOS client now sends IOKit per-disk statistics in the [diskstats]
+section ("ioreg -rc IOBlockStorageDriver -l -w0 -d 2", as it prints them), and
+xymond records the full read/write split as
+diskio.<disk>.rrd on the same Disk I/O graph as the other platforms -- rops,
+wops, rbytes, wbytes from each physical disk's Operations/Bytes (Read)/(Write)
+counters. macOS iostat only reports the two combined, so ioreg is used instead.
+APFS container and volume statistics are not collected.
+
+Both ends must be upgraded: an older client sends no [diskstats], and an older
+server ignores it. The [diskio] graph already ships; macOS simply feeds it, so
+on an existing install only the client and server need updating.

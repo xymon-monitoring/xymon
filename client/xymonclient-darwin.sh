@@ -578,5 +578,11 @@ then
     fi
 fi
 
+# diskstats: per-disk I/O counters from IOKit (ioreg), as it prints them. -d 2
+# is two levels of its tree: each disk's driver, which has the counters, and the
+# disk under it, which has the name. Below come partitions and volumes, hundreds
+# of KB on a real Mac. -w0 keeps each dict on one line.
+if command -v ioreg >/dev/null 2>&1; then echo "[diskstats]"; ioreg -rc IOBlockStorageDriver -l -w0 -d 2 2>/dev/null; fi
+
 exit
 
