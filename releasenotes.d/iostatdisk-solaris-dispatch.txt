@@ -1,0 +1,14 @@
+iostatdisk -- Solaris per-device disk I/O was dispatched nowhere
+----------------------------------------------------------------
+
+The Solaris client ships "iostat -dxsrP" in an [iostatdisk] section, forwarded
+by the server as a "data HOST.iostatdisk" message, but none of it was ever
+graphed. do_rrd.c had no "iostatdisk" case, so the message was dropped; and
+do_iostatdisk_rrd() built each row's RRD values yet never called
+create_and_update_rrd(), left a normal disk's device name empty (so all disks
+would have collided into one file), and started on the header line of the
+averaged chunk (trending a bogus "device,r/s" disk once it wrote anything).
+
+All four are fixed: Solaris again gets one iostat.<device>.rrd per disk and
+slice, on the existing Disk I/O graph, from the 5-minute chunk. The values
+stay GAUGE -- iostat reports per-second rates, not counters.

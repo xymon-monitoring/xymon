@@ -68,6 +68,9 @@ int do_iostatdisk_rrd(char *hostname, char *testname, char *classname, char *pag
 	dataline = strstr(dataline+1, "\ndevice,r/s,w/s,kr/s,kw/s,wait,actv,svc_t,%w,%b,");
 	if (!dataline) return -1;
 
+	/* step past the header line itself, to the first data row */
+	dataline = strchr(dataline+1, '\n');
+	if (!dataline) return 0;
 	dataline++;
 	while (dataline && *dataline) {
 		char *elems[12];
@@ -96,6 +99,7 @@ int do_iostatdisk_rrd(char *hostname, char *testname, char *classname, char *pag
 		else {
 			/* Normal disk - re-instate the "," between elems[0] and elems[1] */
 			*(elems[1]-1) = ','; /* Hack! */
+			id = elems[0];
 			valofs = 2;
 		}
 
@@ -114,6 +118,8 @@ int do_iostatdisk_rrd(char *hostname, char *testname, char *classname, char *pag
 			elems[valofs+8],	/* %b */
 			"U", "U", "U", "U"	/* sw, hw, trn, tot not in this format */
 		       );
+
+		create_and_update_rrd(hostname, testname, classname, pagepaths, iostat_params, iostat_tpl);
 
 nextline:
 		dataline = (eoln ? eoln+1 : NULL);
