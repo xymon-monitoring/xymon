@@ -779,6 +779,7 @@ echo "[ifstat]"
 /sbin/ifconfig 2>/dev/null
 # Report mdstat data if it exists
 if test -r /proc/mdstat; then echo "[mdstat]"; cat /proc/mdstat; fi
+if test -r /proc/diskstats; then echo "[diskstats]"; cat /proc/diskstats; fi
 echo "[ps]"
 # BusyBox ps takes none of these options and says so without listing anything:
 # its own listing is sent then, "ww" because one "w" stops at 132 columns on

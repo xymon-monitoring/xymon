@@ -1,0 +1,13 @@
+diskstats -- Linux per-device disk I/O graphs from /proc/diskstats
+------------------------------------------------------------------
+
+The Linux client now sends /proc/diskstats in a new [diskstats] section, and
+xymond records per-device read/write operations and bytes as diskio.<device>.rrd
+(DERIVE counters), shown on the trends page as a "Disk I/O" graph. Only whole
+disks are kept; partitions and the ram/loop/fd/sr pseudo-devices are left out.
+This is the Linux part of the ongoing per-device disk I/O work.
+
+Both ends must be upgraded: an older client sends no [diskstats], and an older
+server ignores it. An upgrade does not replace an installed graphs.cfg or
+xymonserver.cfg, so to see the graph on an existing install, copy the [diskio]
+block from graphs.cfg.DIST and add "diskio" to GRAPHS in xymonserver.cfg.

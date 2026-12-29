@@ -1952,6 +1952,25 @@ void unix_vmstat_report(char *hostname, char *clientclass, enum ostype_t os,
 }
 
 
+void unix_diskstats_report(char *hostname, char *clientclass, enum ostype_t os,
+			   void *hinfo, char *fromline, char *timestr,
+			   char *diskstatsstr)
+{
+	strbuffer_t *msg;
+	char msgline[4096];
+
+	if (!diskstatsstr || !*diskstatsstr) return;
+
+	/* Forward the tool's own output; the server parses it (do_diskstats_rrd). */
+	msg = newstrbuffer(0);
+	snprintf(msgline, sizeof(msgline), "data %s.diskstats\n%s\n", commafy(hostname), osname(os));
+	addtobuffer(msg, msgline);
+	addtobuffer(msg, diskstatsstr);
+	combo_add(msg);
+	freestrbuffer(msg);
+}
+
+
 void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 		       void *hinfo, char *fromline, char *timestr, 
 		       int localcol, int remotecol, int statecol, char *portstr)
