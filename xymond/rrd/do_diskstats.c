@@ -151,6 +151,64 @@ static int do_diskstats_freebsd(char *hostname, char *testname, char *classname,
 	return 0;
 }
 
+/* One drive's diskio row from the counters accumulated for it. */
+static int do_diskstats_kstat_flush(char *hostname, char *testname, char *classname, char *pagepaths,
+				     time_t tstamp, char *dev, unsigned long long reads,
+				     unsigned long long writes, unsigned long long nread,
+				     unsigned long long nwritten)
+{
+	if (!*dev || !diskstats_name_ok(dev) || diskstats_is_pseudo(dev)) return 0;
+	setupfn2("%s.%s.rrd", "diskio", dev);
+	snprintf(rrdvalues, sizeof(rrdvalues), "%d:%llu:%llu:%llu:%llu",
+		 (int)tstamp, reads, writes, nread, nwritten);
+	create_and_update_rrd(hostname, testname, classname, pagepaths, diskstats_params, diskstats_tpl);
+	return 1;
+}
+
+/* Solaris "kstat -p -c disk": lines "module:instance:name:statistic\tvalue",
+ * the disk-class kstats. We want the cumulative counters reads/writes (ops)
+ * and nread/nwritten (bytes), which feed the DERIVE datasets directly. kstat
+ * groups a drive's statistics together and enumerates every disk regardless of
+ * zfs or slices, so we accumulate the four counters per drive and flush when the
+ * drive name changes. Non-counter lines (class, crtime, the *time floats) do not
+ * parse as "<name>:<stat>\t<integer>" we care about and are ignored. */
+static int do_diskstats_kstat(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
+{
+	char *bol, *eoln;
+	char cur[DISKSTATS_NAMEMAX];
+	unsigned long long reads = 0, writes = 0, nread = 0, nwritten = 0;
+	int have = 0, ndev = 0;
+
+	if (diskstats_tpl == NULL) diskstats_tpl = setup_template(diskstats_params);
+	cur[0] = '\0';
+
+	bol = msg;
+	while (bol && *bol && ndev < DISKSTATS_MAXDEV) {
+		char dev[DISKSTATS_NAMEMAX], stat[64];
+		unsigned long long val;
+
+		eoln = strchr(bol, '\n'); if (eoln) *eoln = '\0';
+
+		if (sscanf(bol, "%*[^:]:%*[^:]:%63[^:]:%63[^\t ]%*[ \t]%llu", dev, stat, &val) == 3) {
+			if (have && strcmp(dev, cur) != 0) {
+				ndev += do_diskstats_kstat_flush(hostname, testname, classname, pagepaths, tstamp,
+							 cur, reads, writes, nread, nwritten);
+				reads = writes = nread = nwritten = 0; have = 0;
+			}
+			strncpy(cur, dev, sizeof(cur)-1); cur[sizeof(cur)-1] = '\0';
+			if      (strcmp(stat, "reads")    == 0) { reads = val;    have = 1; }
+			else if (strcmp(stat, "writes")   == 0) { writes = val;   have = 1; }
+			else if (strcmp(stat, "nread")    == 0) { nread = val;    have = 1; }
+			else if (strcmp(stat, "nwritten") == 0) { nwritten = val; have = 1; }
+		}
+
+		if (eoln) { *eoln = '\n'; bol = eoln + 1; } else bol = NULL;
+	}
+	if (have && ndev < DISKSTATS_MAXDEV) do_diskstats_kstat_flush(hostname, testname, classname, pagepaths, tstamp,
+					   cur, reads, writes, nread, nwritten);
+	return 0;
+}
+
 int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
 {
 	/*
@@ -167,6 +225,8 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 	char *bol, *eoln;
 
 	/* NetBSD and the other BSDs send "iostat -x -I" here, not /proc/diskstats. */
+	if (strstr(msg, ":nwritten"))
+		return do_diskstats_kstat(hostname, testname, classname, pagepaths, msg, tstamp);
 	if (strstr(msg, "kr/i"))
 		return do_diskstats_freebsd(hostname, testname, classname, pagepaths, msg, tstamp);
 	if (strstr(msg, "read KB/t"))
