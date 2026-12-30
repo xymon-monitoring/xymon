@@ -1,0 +1,15 @@
+machine alpha
+
+default
+login defuser
+password defpass
+
+machine foo.bar
+login foobar
+password 123
+
+machine the-matrix
+login AgentSmith
+password top_secret
+
+machine beta

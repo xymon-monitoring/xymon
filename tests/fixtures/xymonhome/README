@@ -1,0 +1,5 @@
+This directory can act as a fake $XYMONHOME in order to pass various
+configuration snippets that could affect the outcome of test cases.
+
+An example is $XYMONHOME/etc/netrc that - if present - gets read by
+load_netrc() in lib/url.c.
