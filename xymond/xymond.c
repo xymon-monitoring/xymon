@@ -713,10 +713,14 @@ char *check_downtime(char *hostname, char *testname)
 					if (strcmp(onesvc, testname) == 0) return cause;
 					onesvc = strtok_r(NULL, ",", &buf);
 				}
-
-				/* If we didn't use the "cause" we just created, it must be freed */
-				if (cause) xfree(cause);
 			}
+
+			/* This definition's "cause" was not returned, so free it before the
+			   next definition replaces the pointer. strdup() above and
+			   getescapestring() (which malloc()s a fresh buffer without freeing
+			   the old one) both overwrite it, so an inactive window -- when
+			   within_sla() is false and the old free was skipped -- leaked it. */
+			if (cause) xfree(cause);
 		} while (*p);
 	}
 
