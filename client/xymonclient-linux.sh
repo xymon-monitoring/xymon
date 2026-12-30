@@ -760,6 +760,8 @@ echo "[mount]"
 mount
 echo "[free]"
 free
+echo "[meminfo]"
+cat /proc/meminfo 2>/dev/null
 echo "[ifconfig]"
 /sbin/ifconfig 2>/dev/null
 echo "[route]"

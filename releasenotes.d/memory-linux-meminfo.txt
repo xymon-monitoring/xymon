@@ -1,0 +1,15 @@
+memory -- Linux reads /proc/meminfo, so usage never exceeds 100%
+----------------------------------------------------------------
+
+The Linux client now sends raw /proc/meminfo in a [meminfo] section, and the
+server computes Physical used as MemTotal - MemFree and Actual used as
+MemTotal - MemAvailable straight from it. procps-ng 4.0.1 redefined the `free`
+command's "used" column to total - available, under which the old
+"used + buff/cache" double-counted the cache and could exceed total, reporting
+a physical memory usage over 100 percent.
+
+The cooked `free` output is still parsed as a fallback for older clients and
+kernels without MemAvailable, and that path is corrected the same way
+(Physical = total - free), so both report the same figure and neither exceeds
+100 percent. Both client and server must be upgraded for the /proc/meminfo
+path; an older client's [free] is still read.
