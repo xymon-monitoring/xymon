@@ -31,6 +31,9 @@ numbers.
 .sp
 Defaults: warnlevel=5.0, paniclevel=10.0
 .sp
+For z/VM, VSE and z/OS hosts the levels are percent of CPU utilization, see
+\fBMAINFRAME CLIENT SETTINGS\fR below.
+.sp
 .BR "UP bootlimit toolonglimit [color]"
 .sp
 The cpu status goes yellow/red if the system has been up for less than
@@ -430,6 +433,91 @@ number of active SSH connections, and warn if there are more than 5.
 .fi
 .sp
 .sp
+.SH MAINFRAME CLIENT SETTINGS (z/VM, VSE and z/OS)
+These settings are for hosts that run one of the zXymon clients.
+The levels are whole numbers. A status goes yellow or red when the
+reported value is above "warnlevel" or "paniclevel", respectively.
+.sp
+\fBNOTE:\fR For these hosts the LOAD setting is compared with the CPU
+utilization in percent, not with a load average. Its default levels of
+5 and 10 are far too low for that, so define a LOAD setting for each of
+these hosts.
+.sp
+.BR "PAGING warnlevel paniclevel"
+.sp
+The "paging" status of all three systems: pages per second.
+.sp
+Defaults: warnlevel=5, paniclevel=10
+.sp
+.BR "CICS applid DSA warnlevel paniclevel EDSA warnlevel paniclevel"
+.sp
+The "cics" status of VSE and z/OS: how many percent of its DSA and of its
+EDSA the CICS system "applid" uses. Give both pairs of levels in one
+setting: only the first setting that matches "applid" is used, and a pair
+missing from it gets the defaults.
+.sp
+Defaults: warnlevel=90, paniclevel=95 for both
+.sp
+.BR "GETVIS partition warnlevel24 paniclevel24 warnlevelany paniclevelany"
+.sp
+The "getvis" status of VSE: how many percent of its GETVIS storage a
+partition uses. The first two levels are for the 24-bit area, the last
+two for the whole area. "partition" is the partition ID, e.g. "F2", or
+"SVA" for the shared virtual area. It cannot be left out.
+.sp
+Defaults: warnlevel=90, paniclevel=95 for both
+.sp
+.BR "VSIZE warnlevel paniclevel"
+.sp
+The "memory" status of VSE: how many percent of the virtual storage is
+in use.
+.sp
+Defaults: warnlevel=90, paniclevel=95
+.sp
+.BR "NPARTS warnlevel paniclevel"
+.sp
+The "nparts" status of VSE: the number of partitions in use, in percent
+of the NPARTS value of the system.
+.sp
+Defaults: warnlevel=101, paniclevel=101 (i.e. it is always green).
+.sp
+.BR "MAXUSER warnlevel paniclevel"
+.sp
+The "maxuser" status of z/OS: the number of address spaces in use, in
+percent of the MAXUSER value of the system.
+.sp
+Defaults: warnlevel=101, paniclevel=101 (i.e. it is always green).
+.sp
+.BR "MEMCSA warnlevel paniclevel"
+.br
+.BR "MEMECSA warnlevel paniclevel"
+.br
+.BR "MEMSQA warnlevel paniclevel"
+.br
+.BR "MEMESQA warnlevel paniclevel"
+.sp
+The "memory" status of z/OS: how many percent of the allocated CSA, ECSA,
+SQA or ESQA is in use.
+.sp
+Defaults: warnlevel=90, paniclevel=95 for each
+.sp
+"applid" and "partition" can be "*" for all of them, or a Perl-compatible
+regular expression if they begin with "%".
+.sp
+Example: Levels for the CPU utilization and the paging of a VSE system,
+for one of its CICS systems, and for the GETVIS storage of partition F2
+and of all dynamic partitions of class C.
+.IP
+.nf
+HOST=vse.example.com
+	LOAD 80 90
+	PAGING 20 50
+	CICS CICSPROD DSA 80 90 EDSA 85 95
+	GETVIS F2 80 90 90 95
+	GETVIS %^C[0-9] 85 95 85 95
+.fi
+.LP
+
 .SH SVCS status (Microsoft Windows clients)
 .sp
 .BR "SVC servicename status=(started|stopped) [startup=automatic|disabled|manual]"

@@ -55,6 +55,8 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
     &quot;paniclevel&quot;, the &quot;cpu&quot; status will go yellow or red,
     respectively. These are decimal numbers.</p>
 <p class="Pp">Defaults: warnlevel=5.0, paniclevel=10.0</p>
+<p class="Pp">For z/VM, VSE and z/OS hosts the levels are percent of CPU
+    utilization, see <b>MAINFRAME CLIENT SETTINGS</b> below.</p>
 <p class="Pp"><b>UP bootlimit toolonglimit [color]</b></p>
 <p class="Pp">The cpu status goes yellow/red if the system has been up for less
     than &quot;bootlimit&quot; time, or longer than &quot;toolonglimit&quot;.
@@ -456,6 +458,80 @@ MEMACT  warnlevel=90 paniclevel=97</pre>
 </section>
 <section class="Sh">
 <p>&#160;</p>
+<h1 class="Sh" id="MAINFRAME_CLIENT_SETTINGS_(z/VM,_VSE_and_z/OS)"><a class="permalink" href="#MAINFRAME_CLIENT_SETTINGS_(z/VM,_VSE_and_z/OS)">MAINFRAME
+  CLIENT SETTINGS (z/VM, VSE and z/OS)</a></h1>
+<p class="Pp">These settings are for hosts that run one of the zXymon clients.
+    The levels are whole numbers. A status goes yellow or red when the reported
+    value is above &quot;warnlevel&quot; or &quot;paniclevel&quot;,
+    respectively.</p>
+<p class="Pp"><b>NOTE:</b> For these hosts the LOAD setting is compared with the
+    CPU utilization in percent, not with a load average. Its default levels of 5
+    and 10 are far too low for that, so define a LOAD setting for each of these
+    hosts.</p>
+<p class="Pp"><b>PAGING warnlevel paniclevel</b></p>
+<p class="Pp">The &quot;paging&quot; status of all three systems: pages per
+    second.</p>
+<p class="Pp">Defaults: warnlevel=5, paniclevel=10</p>
+<p class="Pp"><b>CICS applid DSA warnlevel paniclevel EDSA warnlevel
+    paniclevel</b></p>
+<p class="Pp">The &quot;cics&quot; status of VSE and z/OS: how many percent of
+    its DSA and of its EDSA the CICS system &quot;applid&quot; uses. Give both
+    pairs of levels in one setting: only the first setting that matches
+    &quot;applid&quot; is used, and a pair missing from it gets the
+  defaults.</p>
+<p class="Pp">Defaults: warnlevel=90, paniclevel=95 for both</p>
+<p class="Pp"><b>GETVIS partition warnlevel24 paniclevel24 warnlevelany
+    paniclevelany</b></p>
+<p class="Pp">The &quot;getvis&quot; status of VSE: how many percent of its
+    GETVIS storage a partition uses. The first two levels are for the 24-bit
+    area, the last two for the whole area. &quot;partition&quot; is the
+    partition ID, e.g. &quot;F2&quot;, or &quot;SVA&quot; for the shared virtual
+    area. It cannot be left out.</p>
+<p class="Pp">Defaults: warnlevel=90, paniclevel=95 for both</p>
+<p class="Pp"><b>VSIZE warnlevel paniclevel</b></p>
+<p class="Pp">The &quot;memory&quot; status of VSE: how many percent of the
+    virtual storage is in use.</p>
+<p class="Pp">Defaults: warnlevel=90, paniclevel=95</p>
+<p class="Pp"><b>NPARTS warnlevel paniclevel</b></p>
+<p class="Pp">The &quot;nparts&quot; status of VSE: the number of partitions in
+    use, in percent of the NPARTS value of the system.</p>
+<p class="Pp">Defaults: warnlevel=101, paniclevel=101 (i.e. it is always
+  green).</p>
+<p class="Pp"><b>MAXUSER warnlevel paniclevel</b></p>
+<p class="Pp">The &quot;maxuser&quot; status of z/OS: the number of address
+    spaces in use, in percent of the MAXUSER value of the system.</p>
+<p class="Pp">Defaults: warnlevel=101, paniclevel=101 (i.e. it is always
+  green).</p>
+<p class="Pp"><b>MEMCSA warnlevel paniclevel</b>
+  <br/>
+  <b>MEMECSA warnlevel paniclevel</b>
+  <br/>
+  <b>MEMSQA warnlevel paniclevel</b>
+  <br/>
+  <b>MEMESQA warnlevel paniclevel</b></p>
+<p class="Pp">The &quot;memory&quot; status of z/OS: how many percent of the
+    allocated CSA, ECSA, SQA or ESQA is in use.</p>
+<p class="Pp">Defaults: warnlevel=90, paniclevel=95 for each</p>
+<p class="Pp">&quot;applid&quot; and &quot;partition&quot; can be &quot;*&quot;
+    for all of them, or a Perl-compatible regular expression if they begin with
+    &quot;%&quot;.</p>
+<p class="Pp">Example: Levels for the CPU utilization and the paging of a VSE
+    system, for one of its CICS systems, and for the GETVIS storage of partition
+    F2 and of all dynamic partitions of class C.</p>
+<dl class="Bl-tag">
+  <dt></dt>
+  <dd>
+    <pre>HOST=vse.example.com
+	LOAD 80 90
+	PAGING 20 50
+	CICS CICSPROD DSA 80 90 EDSA 85 95
+	GETVIS F2 80 90 90 95
+	GETVIS %^C[0-9] 85 95 85 95</pre>
+  </dd>
+</dl>
+</section>
+<section class="Sh">
+<p>&#160;</p>
 <h1 class="Sh" id="SVCS_status_(Microsoft_Windows_clients)"><a class="permalink" href="#SVCS_status_(Microsoft_Windows_clients)">SVCS
   status (Microsoft Windows clients)</a></h1>
 <p class="Pp"><b>SVC servicename status=(started|stopped)
@@ -736,6 +812,7 @@ group Production databases
 <dt><a href="#MSGS_STATUS_COLUMN_SETTINGS">MSGS STATUS COLUMN SETTINGS</a></dt>
 <dt><a href="#FILES_STATUS_COLUMN_SETTINGS">FILES STATUS COLUMN SETTINGS</a></dt>
 <dt><a href="#PORTS_STATUS_COLUMN_SETTINGS">PORTS STATUS COLUMN SETTINGS</a></dt>
+<dt><a href="#MAINFRAME_CLIENT_SETTINGS_(z/VM,_VSE_and_z/OS)">MAINFRAME CLIENT SETTINGS (z/VM, VSE and z/OS)</a></dt>
 <dt><a href="#SVCS_status_(Microsoft_Windows_clients)">SVCS status (Microsoft Windows clients)</a></dt>
 <dt><a href="#DS_-_RRD_based_status_override">DS - RRD based status override</a></dt>
 <dt><a href="#MQ_Series_SETTINGS">MQ Series SETTINGS</a></dt>
