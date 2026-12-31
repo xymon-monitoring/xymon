@@ -22,7 +22,6 @@ set -euo pipefail
 . "$(dirname "$0")/fs-filter-common.sh"
 
 fsf_setup darwin XYMONCLIENT_DARWIN
-command -v column >/dev/null 2>&1 || skip "column(1) not available"
 grep -q '^df_sentinel()' "$SCRIPT" || fail "remote-df sentinel missing from $SCRIPT (regressed)"
 
 DF_CALLS="$TMP/df.calls"; : > "$DF_CALLS"; export DF_CALLS

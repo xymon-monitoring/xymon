@@ -113,13 +113,6 @@ for _snip in "$SNIPPET" "$FSF_COMBINED"; do
 	fsf_stub_helper "$_snip" fs_filesystems "\tcat \"$TMP/proc.filesystems\""
 done
 
-# readlink stub: the block resolves /dev/root early on.
-cat > "$STUB/readlink" <<'EOF'
-#!/usr/bin/env bash
-echo "/dev/sda1"
-EOF
-chmod +x "$STUB/readlink"
-
 fsf_write_fixture
 fsf_write_stub
 

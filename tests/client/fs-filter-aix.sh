@@ -284,4 +284,26 @@ assert_contains "every filesystem excluded" "$out" \
 assert_not_contains "with no output" "$out" \
 	"a df that printed rows must not be reported as having produced none"
 
+# A row on two lines is one row: an excluded mount's goes, both lines of it, and
+# the one kept is sent as df printed it.
+cat > "$STUB/mount" <<'MOUNT'
+#!/bin/sh
+echo '  node       mounted        mounted over    vfs       date        options'
+echo '-------- ---------------  ---------------  ------ ------------ ---------------'
+echo '         /a/long/directory/over/another /over namefs Jul 17 08:04 rw'
+echo '         /dev/a-long-logical-volume-name /over jfs2 Jul 17 08:04 rw'
+MOUNT
+cat > "$STUB/df" <<'DF'
+#!/bin/sh
+echo 'Filesystem    1024-blocks      Used      Free %Used Mounted on'
+echo '/a/long/directory/over/another'
+echo '                  1048576    319992    728584   31% /over'
+echo '/dev/a-long-logical-volume-name'
+echo '                  1048576    319992    728584   31% /over'
+DF
+assert_equal 'Filesystem    1024-blocks      Used      Free %Used Mounted on
+/dev/a-long-logical-volume-name
+                  1048576    319992    728584   31% /over' "$(fsf_section "$(fsf_report)" df)" \
+	"of two wrapped rows, the excluded mount's must go whole and the other stay as it is"
+
 pass "xymonclient-aix.sh: the FS filter contract, the mount(8) pair keying, and DF_LOCAL_ONLY in both reports"

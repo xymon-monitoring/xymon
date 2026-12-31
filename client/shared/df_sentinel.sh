@@ -1,5 +1,7 @@
 # df_sentinel TAG ARGS... : df for the remote set with at most ONE outstanding
-# probe per TAG. Prints rows (header stripped); returns 0 with data, 124 when
+# probe per TAG. Prints the rows, which go under those of another df, so without
+# the header; with it for a tag ending in "-named", whose rows are the report.
+# Returns 0 with data, 124 when
 # unavailable. A wedged df cannot be killed, so it is left running and detected
 # on the next cycle through a pidfile -- orphans never accumulate, and it
 # recovers by itself once the server returns.
@@ -147,6 +149,10 @@ df_sentinel()
 			*) rm -f "$_probe"; return 124 ;;
 		esac
 	fi
-	sed -e '1d' "$_probe"; rm -f "$_probe"
+	case "$_tag" in
+		*-named) cat "$_probe" ;;
+		*) sed -e '1d' "$_probe" ;;
+	esac
+	rm -f "$_probe"
 	return 0
 }
