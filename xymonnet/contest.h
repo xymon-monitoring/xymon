@@ -94,7 +94,6 @@ typedef struct tcptest_t {
 	struct svcinfo_t *svcinfo;      /* svcinfo_t for service */
 	long int randomizer;
 	int  fd;                        /* Socket filedescriptor */
-	time_t lastactive;
 	time_t cutoff;
 	char *tspec;
 	unsigned int bytesread;
