@@ -204,17 +204,24 @@ static void load_netrc(void)
 					else if (strcmp(p, "password") == 0) state = PASSVAL;
 					else if (strcmp(p, "account") == 0) state = OTHERVAL;
 					else if (strcmp(p, "macdef") == 0) state = OTHERVAL;
-					else if (strcmp(p, "default") == 0) { host = ""; state = WANT_TOKEN; }
+					else if (strcmp(p, "default") == 0) {
+						if (host) xfree(host); // discard old value
+						host = strdup(""); // so it's safe to xfree()
+						state = WANT_TOKEN;
+					}
 					else state = WANT_TOKEN;
 					break;
 
 				  case MACHINEVAL:
+					if (host) xfree(host); // discard old value
 					host = strdup(p); state = WANT_TOKEN; break;
 
 				  case LOGINVAL:
+					if (login) xfree(login); // discard old value
 					login = strdup(p); state = WANT_TOKEN; break;
 
 				  case PASSVAL:
+					if (password) xfree(password); // discard old value
 					password = strdup(p); state = WANT_TOKEN; break;
 
 				  case OTHERVAL:
@@ -225,18 +232,25 @@ static void load_netrc(void)
 					loginlist_t *item = (loginlist_t *) malloc(sizeof(loginlist_t));
 					unsigned int login_len = strlen(login) + strlen(password) + 1;
 
-					item->host = host;
+					item->host = strdup(host);
 					item->auth = (char *) malloc(login_len + 1);
 					snprintf(item->auth, login_len + 1, "%s:%s", login, password);
 					item->next = loginhead;
 					loginhead = item;
-					host = login = password = NULL;
+
+					xfree(host);
+					xfree(login);
+					xfree(password);
 				}
 
 				p = strtok(NULL, " \t");
 			}
 		}
 	}
+	// clean up any leftovers
+	if (host) xfree(host);
+	if (login) xfree(login);
+	if (password) xfree(password);
 
 	fclose(fd);
 	freestrbuffer(inbuf);

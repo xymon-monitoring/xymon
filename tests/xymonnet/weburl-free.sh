@@ -55,6 +55,10 @@ compile() {  # compile EXTRA_CFLAGS...
 		|| { cat "$work/cc.log" >&2; fail "weburl-free harness does not build"; }
 }
 
+# Run with a fake $XYMONHOME that contains an etc/netrc test file.
+# This is to make sure that the load_netrc() processing also gets covered by the test.
+export XYMONHOME="$ROOT/tests/fixtures/xymonhome"
+
 if [ -x "$ROOT/build/valgrind.sh" ] && command -v valgrind >/dev/null 2>&1; then
 	# Valgrind path: a plain build, Memcheck does the checking.
 	compile
