@@ -22,7 +22,15 @@ static const char *ifstat_linux_exprs[] = {
 	"^([a-z0-9]+(?:_[0-9]+)?:*|lo:?)\\s", /* (?:...) non-capturing: 1 group = 1 arg */
 	"^\\s+RX bytes:([0-9]+) .*TX bytes.([0-9]+) ",
 	"^\\s+RX packets\\s+[0-9]+\\s+bytes\\s+([0-9]+) ",
-	"^\\s+TX packets\\s+[0-9]+\\s+bytes\\s+([0-9]+) "
+	"^\\s+TX packets\\s+[0-9]+\\s+bytes\\s+([0-9]+) ",
+	/*
+	 * /proc/net/dev: bytes received come first after the name, which old
+	 * kernels do not part with a blank, bytes sent ninth. Columns a later
+	 * kernel appends are let pass. The name becomes a file name and is shown
+	 * on web pages, so one with characters beyond these is not taken.
+	 *   eth0: 15366343     798    0    0    0     0          0         0    43973     596    0 ...
+	 */
+	"^\\s*([A-Za-z0-9_.@+-]+):\\s*([0-9]+)(?:\\s+[0-9]+){7}\\s+([0-9]+)(?:\\s+[0-9]+){7}(?=\\s|$)"
 };
 
 /* Name    Mtu Network       Address              Ipkts Ierrs Idrop     Ibytes    Opkts Oerrs     Obytes  Coll */
@@ -124,7 +132,7 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 	enum ostype_t ostype;
 	char *datapart = msg;
 	char *bol, *eoln, *ifname, *rxstr, *txstr, *dummy;
-	int dmatch;
+	int dmatch, onlyexisting = 0;
 
 	void *xmh;
 	pcre2_code *ifname_filter_pcre = NULL;
@@ -193,7 +201,24 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 		  case OS_ZVM:
 		  case OS_ZVSE:
 		  case OS_ZOS:
-			if (pickdata(bol, ifstat_linux_pcres[0], 1, /*nargs*/1, &ifname)) {
+			if (pickdata(bol, ifstat_linux_pcres[4], 1, /*nargs*/3, &ifname, &rxstr, &txstr)) {
+				if (strcmp(ifname, "lo") == 0) {
+					xfree(ifname); xfree(rxstr); xfree(txstr);
+					ifname = rxstr = txstr = NULL;
+					dmatch = 0;
+				}
+				else {
+					/*
+					 * /proc/net/dev also lists what is down or unused (sit0,
+					 * dummy0 ...). Without any traffic an interface gets no new
+					 * graph, but one that has a graph keeps it going: its
+					 * counters are 0 after a reboot.
+					 */
+					dmatch = 7;
+					onlyexisting = ((strcmp(rxstr, "0") == 0) && (strcmp(txstr, "0") == 0));
+				}
+			}
+			else if (pickdata(bol, ifstat_linux_pcres[0], 1, /*nargs*/1, &ifname)) {
 				/*
 				 * Linux' netif aliases mess up things. 
 				 * Clear everything when we see an interface name.
@@ -300,8 +325,10 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 			if (!ifname_filter_pcre || matchregex(ifname, ifname_filter_pcre)) {
 				setupfn2("%s.%s.rrd", "ifstat", ifname);
 				snprintf(rrdvalues, sizeof(rrdvalues), "%d:%s:%s", (int)tstamp, txstr, rxstr);
-				create_and_update_rrd(hostname, testname, classname, pagepaths, ifstat_params, ifstat_tpl);
+				if (!onlyexisting || rrd_file_exists(hostname))
+					create_and_update_rrd(hostname, testname, classname, pagepaths, ifstat_params, ifstat_tpl);
 			}
+			onlyexisting = 0;
 
 			xfree(ifname); xfree(rxstr); xfree(txstr);
 			if (dummy) xfree(dummy);

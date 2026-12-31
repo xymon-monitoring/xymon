@@ -279,6 +279,14 @@ static int build_rrd_filedir(char *buf, size_t bufsz, char *hostname, char *rrdf
 	return 0;
 }
 
+/* Does the RRD that setupfn() just named exist for this host? */
+static int rrd_file_exists(char *hostname)
+{
+	struct stat st;
+
+	return ((build_rrd_filedir(filedir, sizeof(filedir), hostname, rrdfn) == 0) && (stat(filedir, &st) == 0));
+}
+
 static int create_and_update_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *creparams[], void *template)
 {
 	static int callcounter = 0;
