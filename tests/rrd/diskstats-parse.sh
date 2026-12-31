@@ -40,4 +40,4 @@ if ! ASAN_OPTIONS="detect_leaks=0${ASAN_OPTIONS:+:$ASAN_OPTIONS}" \
 	fail "do_diskstats.c parsing/filtering is broken (see output above)"
 fi
 
-pass "do_diskstats.c maps /proc/diskstats fields and keeps only whole disks with safe names"
+pass "do_diskstats.c routes /proc/diskstats devices to diskio / diskiopart / diskiostack, drops pseudo, logs unrecognized"

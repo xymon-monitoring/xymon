@@ -1,0 +1,17 @@
+diskstats -- Linux partitions, LVM and RAID in their own graphs
+---------------------------------------------------------------
+
+The Linux [diskstats] feed now routes each device by kind instead of keeping
+dm-* and md* alongside the physical disks. Whole disks stay on the Disk I/O
+graph (diskio), partitions go to a new Disk I/O (partitions) graph (diskiopart),
+and LVM/dm and md RAID devices go to a new Disk I/O (LVM/RAID) graph
+(diskiostack). Previously dm-* and md* were trended on the same graph as their
+physical members, so a sum over the disks double-counted -- a RAID1 write counts
+on the array and on both members. The namespaces are never summed, so the
+totals are right. A device whose major and name match no known kind is logged
+("diskstats: unrecognized device ..., not trended") rather than silently
+dropped, so a real disk with an unfamiliar name surfaces in the log.
+
+An upgrade does not replace an installed graphs.cfg or xymonserver.cfg: copy the
+[diskiopart] and [diskiostack] graph blocks and add "diskiopart" and
+"diskiostack" to GRAPHS to see them on an existing install.

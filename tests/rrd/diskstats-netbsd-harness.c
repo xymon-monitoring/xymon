@@ -40,6 +40,8 @@ static int   create_and_update_rrd(char *h, char *t, char *c, char *pp, char *cp
   if (nw < 128) { snprintf(wns[nw], sizeof(wns[0]), "%s", lastns); snprintf(wdev[nw], sizeof(wdev[0]), "%s", lastdev); snprintf(wval[nw], sizeof(wval[0]), "%s", rrdvalues); nw++; } return 0; }
 #define xfree free
 
+#include <stdarg.h>
+static void errprintf(const char *fmt, ...) { (void)fmt; } /* do_diskstats.c logs unrecognized devices */
 #include "../../xymond/rrd/do_diskstats.c"
 
 static int fails;

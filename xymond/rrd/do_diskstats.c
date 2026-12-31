@@ -2,8 +2,10 @@
 /* Xymon RRD handler module.                                                  */
 /*                                                                            */
 /* Per-device disk I/O on Linux, from the client's raw /proc/diskstats sent   */
-/* in the [diskstats] section (#546). One RRD per whole disk, cumulative      */
-/* counters stored as DERIVE so the rate is computed from the deltas.         */
+/* in the [diskstats] section (#546), one RRD per device with cumulative       */
+/* counters stored as DERIVE. Devices are routed by type+name so overlapping   */
+/* layers are never summed: whole disks to diskio, partitions to diskiopart,   */
+/* stacked md/dm (RAID/LVM) to diskiostack; pseudo devices are dropped.        */
 /*                                                                            */
 /* This program is released under the GNU General Public License (GPL),       */
 /* version 2. See the file "COPYING" for details.                             */
@@ -306,6 +308,33 @@ static int do_diskstats_ioreg(char *hostname, char *testname, char *classname, c
 	return 0;
 }
 
+/* Linux stacked virtual devices: md RAID arrays (major 9, fixed) and
+   device-mapper -- LVM, dm-crypt, multipath (dm-N). device-mapper's major is
+   allocated dynamically, so it is matched by name; md by its fixed major.
+   Their I/O overlaps the physical members, so they go to the diskiostack
+   namespace, never summed with the physical devices in diskio (#546). */
+static int diskstats_is_stacked(const char *n, unsigned int major)
+{
+	if (major == 9) return 1;
+	return (strncmp(n, "dm-", 3) == 0) && isdigit((int)n[3]);
+}
+
+/* Linux whole physical disks, by name. A partition (a slice) is caught
+   separately; a device that is neither pseudo, stacked, a partition, nor a
+   known physical name is logged rather than trended, so the list below can grow
+   as unfamiliar real devices surface in the log instead of vanishing. */
+static int diskstats_is_phys(const char *n)
+{
+	if ((n[0]=='s' || n[0]=='h' || n[0]=='v') && n[1]=='d' && isalpha((int)n[2])) return 1; /* sd/hd/vd */
+	if (strncmp(n, "xvd", 3)    == 0 && isalpha((int)n[3])) return 1;                        /* Xen */
+	if (strncmp(n, "nvme", 4)   == 0 && isdigit((int)n[4])) return 1;
+	if (strncmp(n, "mmcblk", 6) == 0 && isdigit((int)n[6])) return 1;
+	if (strncmp(n, "zram", 4)   == 0 && isdigit((int)n[4])) return 1;                        /* compressed RAM block dev */
+	if (strncmp(n, "nbd", 3)    == 0 && isdigit((int)n[3])) return 1;
+	if (strncmp(n, "dasd", 4)   == 0 && isalpha((int)n[4])) return 1;                        /* s390 */
+	return 0;
+}
+
 int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
 {
 	/*
@@ -316,6 +345,7 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 	 * OS-name marker, a blank line) do not match and are skipped.
 	 */
 	char *names[DISKSTATS_MAXDEV];
+	unsigned int maj[DISKSTATS_MAXDEV];
 	unsigned long long rops[DISKSTATS_MAXDEV], wops[DISKSTATS_MAXDEV];
 	unsigned long long rbytes[DISKSTATS_MAXDEV], wbytes[DISKSTATS_MAXDEV];
 	int ndev = 0, i, j;
@@ -339,13 +369,15 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 	bol = msg;
 	while (bol && *bol && (ndev < DISKSTATS_MAXDEV)) {
 		char dev[DISKSTATS_NAMEMAX];
+		unsigned int major;
 		unsigned long long rdio, rdsec, wrio, wrsec;
 
 		eoln = strchr(bol, '\n'); if (eoln) *eoln = '\0';
 
-		if ((sscanf(bol, "%*u %*u %63s %llu %*llu %llu %*llu %llu %*llu %llu",
-			    dev, &rdio, &rdsec, &wrio, &wrsec) == 5)
+		if ((sscanf(bol, "%u %*u %63s %llu %*llu %llu %*llu %llu %*llu %llu",
+			    &major, dev, &rdio, &rdsec, &wrio, &wrsec) == 6)
 		    && diskstats_name_ok(dev) && !diskstats_is_pseudo(dev)) {
+			maj[ndev]    = major;
 			names[ndev]  = strdup(dev);
 			rops[ndev]   = rdio;
 			wops[ndev]   = wrio;
@@ -357,11 +389,15 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 		if (eoln) { *eoln = '\n'; bol = eoln + 1; } else bol = NULL;
 	}
 
-	/* Pass 2: store whole disks only. A name is a partition when another
-	   collected name is a prefix of it and the rest is an optional 'p' then
-	   digits -- sda1 of sda, nvme0n1p1 of nvme0n1, mmcblk0p1 of mmcblk0.
-	   A device with no such parent (a whole disk, dm-N, md-N) is kept. */
+	/* Pass 2: route each device to a namespace so overlapping layers are never
+	   summed into one total (#546): stacked virtual devices (md, dm/LVM) to
+	   diskiostack, slices (partitions) to diskiopart, whole physical disks to
+	   diskio. A device matching none of these is logged, not trended, so a real
+	   disk with an unfamiliar name surfaces instead of vanishing. A partition is
+	   a name whose parent disk is also listed, the rest an optional 'p' then
+	   digits -- sda1 of sda, nvme0n1p1 of nvme0n1, mmcblk0p1 of mmcblk0. */
 	for (i = 0; i < ndev; i++) {
+		const char *ns;
 		int partition = 0;
 
 		for (j = 0; (j < ndev) && !partition; j++) {
@@ -388,9 +424,17 @@ int do_diskstats_rrd(char *hostname, char *testname, char *classname, char *page
 			partition = 1;
 			while (*rest) { if (!isdigit((int)*rest)) { partition = 0; break; } rest++; }
 		}
-		if (partition) continue;
 
-		setupfn2("%s.%s.rrd", "diskio", names[i]);
+		if      (diskstats_is_stacked(names[i], maj[i])) ns = "diskiostack";
+		else if (partition)                              ns = "diskiopart";
+		else if (diskstats_is_phys(names[i]))            ns = "diskio";
+		else {
+			errprintf("diskstats: unrecognized device '%s' (major %u), not trended\n",
+				  names[i], maj[i]);
+			continue;
+		}
+
+		setupfn2("%s.%s.rrd", (char *)ns, names[i]);
 		snprintf(rrdvalues, sizeof(rrdvalues), "%d:%llu:%llu:%llu:%llu",
 			 (int)tstamp, rops[i], wops[i], rbytes[i], wbytes[i]);
 		create_and_update_rrd(hostname, testname, classname, pagepaths, diskstats_params, diskstats_tpl);
