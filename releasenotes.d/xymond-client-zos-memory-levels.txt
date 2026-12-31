@@ -1,0 +1,11 @@
+xymond_client -- z/OS memory levels no longer come from MEMPHYS, MEMSWAP, MEMACT
+--------------------------------------------------------------------------------
+
+This concerns z/OS hosts. The levels for CSA, ECSA and SQA were taken from a
+MEMPHYS, MEMSWAP or MEMACT setting in analysis.cfg, when one came before a
+MEMCSA, MEMECSA or MEMSQA setting for the host; the analysis.cfg that Xymon
+installs has all three under DEFAULT. They now come only from their own
+settings, and are 90 and 95 without one. The memory status can therefore change
+colour: with the installed file, CSA was never reported, and ECSA went yellow
+above 50% and red above 80%. If 90 and 95 do not suit a host, give it MEMCSA,
+MEMECSA and MEMSQA settings.
