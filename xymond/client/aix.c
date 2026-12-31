@@ -60,10 +60,14 @@ void handle_aix_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
+	dfstr = df_unwrap(dfstr);
+	inodestr = df_unwrap(inodestr);
 	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Free", "%Used", "Mounted", dfstr);
 	/* The client names the free column "ifree" with the System V df, whose own
 	   word it copies, and "avail" when it reshapes df -v. */
 	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "avail|ifree", "iused", "%iused", "Mounted", inodestr);
+	if (dfstr) xfree(dfstr);
+	if (inodestr) xfree(inodestr);
 	unix_procs_report(hostname, clienttype, os, hinfo, fromline, timestr, "COMMAND", "CMD", psstr);
 	unix_ports_report(hostname, clienttype, os, hinfo, fromline, timestr, 3, 4, 5, portsstr);
 
