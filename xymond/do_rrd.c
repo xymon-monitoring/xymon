@@ -772,6 +772,7 @@ static int rrddatasets(char *hostname, char ***dsnames)
 #include "rrd/do_vmstat.c"
 #include "rrd/do_iostat.c"
 #include "rrd/do_ifstat.c"
+#include "rrd/do_diskstats.c"
 
 #include "rrd/do_apache.c"
 #include "rrd/do_sendmail.c"
@@ -832,6 +833,7 @@ void update_rrd(char *hostname, char *testname, char *msg, time_t tstamp, char *
 	else if (strcmp(id, "vmstat") == 0)      do_vmstat_rrd(hostname, testname, classname, pagepaths, msg, tstamp);
 	else if (strcmp(id, "iostat") == 0)      do_iostat_rrd(hostname, testname, classname, pagepaths, msg, tstamp);
 	else if (strcmp(id, "ifstat") == 0)      do_ifstat_rrd(hostname, testname, classname, pagepaths, msg, tstamp);
+	else if (strcmp(id, "diskstats") == 0)   do_diskstats_rrd(hostname, testname, classname, pagepaths, msg, tstamp);
 
 	/* These two come from the filerstats2bb.pl script. The reports are in disk-format */
 	else if (strcmp(id, "inode") == 0)       do_disk_rrd(hostname, testname, classname, pagepaths, msg, tstamp);

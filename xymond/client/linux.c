@@ -154,6 +154,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *ifstatstr;
 	char *portsstr;
 	char *mdstatstr;
+	char *diskstatsstr;
 
 	char fromline[1024];
 	int memreported = 0;
@@ -179,6 +180,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	vmstatstr = getdata("vmstat");
 	portsstr = getdata("ports");
 	mdstatstr = getdata("mdstat");
+	diskstatsstr = getdata("diskstats");
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
@@ -233,6 +235,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_netstat_report(hostname, clienttype, os, hinfo, fromline, timestr, netstatstr);
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
+	unix_diskstats_report(hostname, clienttype, os, hinfo, fromline, timestr, diskstatsstr);
 
 	/*
 	 * Sigh. Recent kernels + procps-ng change things up a bit. If 'available' is present
