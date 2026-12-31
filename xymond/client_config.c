@@ -97,7 +97,7 @@ typedef struct c_cics_t {
 } c_cics_t;
 
 typedef struct c_asid_t {
-        enum { C_ASID_MAXUSER, C_ASID_NPARTS } asidtype;
+        enum asidtype_t asidtype;
         int warnlevel, paniclevel;
 } c_asid_t;
 
@@ -2364,10 +2364,9 @@ void get_zos_memory_thresholds(void *hinfo, char *classname,
 }
 
 /* This routine doubles to get threshold values for z/OS Maxuser and z/VSE Nparts.  */
-void get_asid_thresholds(void *hinfo, char *classname,
+void get_asid_thresholds(void *hinfo, char *classname, enum asidtype_t asidtype,
                                int *maxyellow, int *maxred)
 {
-        int gotmaxuser = 0, gotnparts = 0;
         char *hostname, *pagename;
         c_rule_t *rule;
 
@@ -2378,26 +2377,14 @@ void get_asid_thresholds(void *hinfo, char *classname,
         *maxred = 101;
 
         rule = getrule(hostname, pagename, classname, hinfo, C_ASID);
-        while (rule) {
-                switch (rule->rule.asid.asidtype) {
-			case C_ASID_MAXUSER: 
-				if (!gotmaxuser) {
-        				*maxyellow = rule->rule.asid.warnlevel;
-			        	*maxred    = rule->rule.asid.paniclevel;
-					gotmaxuser = 1;
-				}
-				break;
-                        case C_ASID_NPARTS: 
-                                if (!gotnparts) {
-                                        *maxyellow = rule->rule.asid.warnlevel;
-                                        *maxred    = rule->rule.asid.paniclevel;
-					gotnparts  = 1;
-                                }
-                                break;
-		}
+        while (rule && (rule->rule.asid.asidtype != asidtype)) {
                 rule = getrule(NULL, NULL, NULL, hinfo, C_ASID);
         }
 
+        if (rule) {
+                *maxyellow = rule->rule.asid.warnlevel;
+                *maxred    = rule->rule.asid.paniclevel;
+        }
 }
 
 int get_paging_thresholds(void *hinfo, char *classname, int *pagingyellow, int *pagingred)

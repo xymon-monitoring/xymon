@@ -643,7 +643,7 @@ void zvse_nparts_report(char *hostname, char *clientclass, enum ostype_t os,
         partsavail = nparts - runparts;
         partutil  = (nparts ? ((float)runparts / (float)nparts) * 100 : 0);
 
-        get_asid_thresholds(hinfo, clientclass, &npartsyellow, &npartsred);
+        get_asid_thresholds(hinfo, clientclass, C_ASID_NPARTS, &npartsyellow, &npartsred);
 
         upmsg = newstrbuffer(0);
 
