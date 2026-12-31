@@ -8,14 +8,17 @@
 # its "free" column found by its heading on the last row. Free memory is a
 # current value, so that row is as good as [memory], the last row of
 # "vmstat 1 2" read by position. Only from a global zone, the one that sends
-# [swaplist]: in a non-global zone vmstat's free is the whole system's, and
-# [memory] carries the zone's.
+# [swaplist]: in a non-global zone vmstat's free is the whole system's. Such a
+# zone sends [prstat-Z], "prstat -Z" as it prints, whose RSS is what the zone
+# uses, or from an older client [memory] with its free memory worked out.
 #
 # Pinned here, through the real xymond_client in --local --no-update mode:
 #
 #   - global zone: free memory is the "free" column of [vmstat]'s last row,
 #     whatever column it is, and wins over [memory]
-#   - no [swaplist] (a non-global zone): [memory], as before
+#   - a non-global zone: the RSS on the zone's row of [prstat-Z], not that of
+#     the process above it, in K, M or G, wins over the system's [vmstat]
+#   - no [swaplist], no [prstat-Z] (an older client's zone): [memory], as before
 #   - [memory] is "vmstat 1 2" as it prints, read by its heading, or from an
 #     older client its last row alone
 #   - no [vmstat] (the first run after the client starts), a table without a
@@ -78,6 +81,31 @@ out=$( { prtconf; memory; swap; vmstat; } | run zone | mem zone)
 assert_contains "Real/Physical 5120M 6144M" "$out" \
 	"without [swaplist] (a non-global zone), free memory must come from [memory], the zone's"
 
+prstatz() {	# the zone's RSS
+	echo '[prstat-Z]'
+	echo '   PID USERNAME  SIZE   RSS STATE   PRI NICE      TIME  CPU PROCESS/NLWP       '
+	echo ' 12345 root     4512K 3180K cpu0     59    0   0:00:00 0.0% prstat/1'
+	echo 'ZONEID    NPROC  SWAP   RSS MEMORY      TIME  CPU ZONE                        '
+	echo "     1       30  100M  $1   8.3%   0:00:01 0.1% myzone                      "
+	echo 'Total: 30 processes, 200 lwps, load averages: 0.01, 0.02, 0.03'
+}
+n=0
+for want in "512M 512M" "9216K 9M" "2G 2048M" "1.5G 1536M"; do
+	n=$((n+1))
+	out=$( { prtconf; prstatz "${want% *}"; swap; vmstat; } | run "zone$n" | mem "zone$n")
+	assert_contains "Real/Physical ${want#* } 6144M" "$out" \
+		"a zone whose RSS is ${want% *} must be shown as using ${want#* }"
+done
+n=0
+for bad in 512 -5M unknown 512MB 99G; do
+	n=$((n+1))
+	out=$( { prtconf; prstatz "$bad"; swap; vmstat; } | run "badzone$n" | mem "badzone$n")
+	assert_contains "status badzone$n,test.memory yellow" "$out" "an RSS of $bad must give a yellow memory status"
+	assert_contains "[prstat-Z] has no usable RSS for the zone" "$out" "an RSS of $bad must be named as what is missing"
+done
+out=$( { prtconf; printf '[prstat-Z]\nZONEID NPROC SWAP RSS'; } | { cat; echo; swap; } | run cutzone | mem cutzone)
+assert_contains "[prstat-Z] has no usable RSS for the zone" "$out" "a [prstat-Z] cut after its heading must be said to be unreadable"
+
 out=$( { prtconf; memory; swap; swaplist; } | run firstrun | mem firstrun)
 assert_contains "Real/Physical 5120M 6144M" "$out" \
 	"without [vmstat] (the first run), free memory must come from [memory]"
@@ -108,4 +136,4 @@ assert_contains '[vmstat] has no readable "free" column on its last row' "$out" 
 assert_contains 'memory not computed: [vmstat] has no readable "free" column' "$(cat "$work/stderr.log")" \
 	"the missing column must be logged too"
 
-pass "Solaris free memory comes from [vmstat] by its heading in a global zone, from [memory] otherwise, and says what is missing when there is no [memory]"
+pass "Solaris free memory comes from [vmstat] by its heading in a global zone, the zone's own from [prstat-Z], from [memory] otherwise, and says what is missing when there is no [memory]"

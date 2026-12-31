@@ -12,6 +12,45 @@
 
 static char solaris_rcsid[] = "$Id$";
 
+/*
+ * "prstat -Z" in a non-global zone: the zone's RSS in KB, from the row under the
+ * heading that starts with ZONEID, its column found by name. prstat prints a
+ * size with its unit: K, M or G (T for good measure). -1 if it is not there.
+ */
+static long long prstat_zone_rss(char *s)
+{
+	char *ln = s, *hdr, *row, *p, *end;
+	long long result = -1;
+	double v;
+	int col;
+
+	while (ln && (strncmp(ln + strspn(ln, " \t"), "ZONEID", 6) != 0)) {
+		ln = strchr(ln, '\n'); if (ln) ln++;
+	}
+	row = (ln ? strchr(ln, '\n') : NULL);
+	if (!row) return -1;
+
+	hdr = strdup(ln); hdr[strcspn(hdr, "\r\n")] = '\0';
+	row = strdup(row+1); row[strcspn(row, "\r\n")] = '\0';
+
+	for (col = 0, p = strtok(hdr, " \t"); (p && strcmp(p, "RSS")); p = strtok(NULL, " \t")) col++;
+	if (p) {
+		for (p = strtok(row, " \t"); (p && (col > 0)); p = strtok(NULL, " \t")) col--;
+		if (p && isdigit((unsigned char)*p)) {
+			v = strtod(p, &end);
+			if (*end && !*(end+1)) switch (*end) {
+			  case 'K': result = v; break;
+			  case 'M': result = v * 1024; break;
+			  case 'G': result = v * 1024 * 1024; break;
+			  case 'T': result = v * 1024 * 1024 * 1024; break;
+			}
+		}
+	}
+
+	xfree(hdr); xfree(row);
+	return result;
+}
+
 void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 			   void *hinfo, char *sender, time_t timestamp, 
 			   char *clientdata)
@@ -25,6 +64,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *topstr;
 	char *prtconfstr;
 	char *memorystr;
+	char *prstatzstr;
 	char *swapstr;
 	char *swapliststr;
 	char *dfstr;
@@ -53,6 +93,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 	inodestr = getdata("inode");
 	prtconfstr = getdata("prtconf");
 	memorystr = getdata("memory");
+	prstatzstr = getdata("prstat-Z");
 	swapstr = getdata("swap");
 	swapliststr = getdata("swaplist");
 	msgsstr = getdata("msgs");
@@ -80,7 +121,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
 
-	if (prtconfstr && (memorystr || (vmstatstr && swapliststr)) && (swapstr || swapliststr)) {
+	if (prtconfstr && (memorystr || prstatzstr || (vmstatstr && swapliststr)) && (swapstr || swapliststr)) {
 		long memphystotal, memphysfree, memswapused, memswapfree;
 		char *p;
 
@@ -92,13 +133,19 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 		 * "vmstat 300 2" as it prints, headings included; free memory is a
 		 * current value, so its last row is as good as [memory]'s. Only from
 		 * a global zone, the one that sends [swaplist]: in a non-global zone,
-		 * vmstat's free is the whole system's, and [memory] carries the
-		 * zone's. Without [vmstat] (the first run after the client starts) or
-		 * with a table it cannot read, back to [memory]: "vmstat 1 2" as it
-		 * prints or, from an older client, its last row alone, read by
-		 * position.
+		 * vmstat's free is the whole system's. Such a zone sends [prstat-Z],
+		 * with the memory it uses, or from an older client [memory] with
+		 * its free memory worked out. Without [vmstat] (the first run after
+		 * the client starts) or with a table it cannot read, back to
+		 * [memory]: "vmstat 1 2" as it prints or, from an older client, its
+		 * last row alone, read by position.
 		 */
-		if (vmstatstr && swapliststr) {
+		if (prstatzstr) {
+			long long kb = prstat_zone_rss(prstatzstr);
+
+			if ((kb >= 0) && (memphystotal >= 0)) memphysfree = (memphystotal * 1024LL - kb) / 1024;
+		}
+		else if (vmstatstr && swapliststr) {
 			long long kb = vmstat_column(vmstatstr, "free");
 
 			if (kb >= 0) memphysfree = kb / 1024;
@@ -167,8 +214,9 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 					   (memswapused + memswapfree), memswapused);
 		}
 		else if (!memorystr) {
-			/* A global zone that sent [vmstat] has no [memory] to go back
-			   to: say what was not found, instead of no memory status. */
+			/* A global zone that sent [vmstat], and a non-global one that
+			   sent [prstat-Z], have no [memory] to go back to: say
+			   what was not found, instead of no memory status. */
 			char memwhy[256];
 
 			memwhy[0] = '\0';
@@ -176,10 +224,11 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 				snprintf(memwhy, sizeof(memwhy), "[prtconf] has no \"Memory size\" line");
 			if (memphysfree < 0)
 				snprintf(memwhy + strlen(memwhy), sizeof(memwhy) - strlen(memwhy), "%s%s", (*memwhy ? "; " : ""),
-					 "[vmstat] has no readable \"free\" column on its last row");
+					 (prstatzstr ? "[prstat-Z] has no usable RSS for the zone"
+						     : "[vmstat] has no readable \"free\" column on its last row"));
 			if ((memswapused < 0) || (memswapfree < 0))
 				snprintf(memwhy + strlen(memwhy), sizeof(memwhy) - strlen(memwhy), "%s%s", (*memwhy ? "; " : ""),
-					 "swap could not be read from [swaplist]");
+					 (swapliststr ? "swap could not be read from [swaplist]" : "swap could not be read from [swap]"));
 			unix_memory_unreadable(hostname, hinfo, fromline, timestr, memwhy);
 		}
 	}

@@ -92,28 +92,11 @@ global|Global)
    fi
    ;;
 *)
-   echo "[memory]"
-   # need to modify vmstat output in a non-global zone
-   VMSTAT=`vmstat 1 2 | tail -1`
-   # cut out the useable parts
-   VMFR=`echo $VMSTAT | cut -d " " -f1,2,3`
-   VMBK=`echo $VMSTAT | cut -d " " -f6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22`
-   # get the total memory for the platform
-   TMEM=`/usr/sbin/prtconf 2>&1 | grep Memory | cut -d" " -f3`
-   TMEM=`expr $TMEM "*" 1024`
-   # get the total allocated and reserved swap
-   SUSED=`swap -s | cut -d "=" -f2 | cut -d "," -f1 | cut -d " " -f2 | cut -d "k" -f1`
-   # work out the RSS for this zone
-   TUSED=`prstat -Z -n 1,1 1 1 | \
-     nawk ' NR == 4 {
-       do {
-         if ($4 ~ /G$/) { sub(/G$/,"",$4); print $4*1024*1024; break; }
-         if ($4 ~ /M$/) { sub(/M$/,"",$4); print $4*1024; break; }
-         if ($4 ~ /K$/) { sub(/K$/,"",$4); print $4; break; }
-         print "unknown"
-       } while (0)}'`
-   TUSED=`expr $TMEM "-" $TUSED`
-   echo "$VMFR $SUSED $TUSED $VMBK"
+   # In a non-global zone vmstat's free memory is the whole system's. What
+   # the zone uses is the RSS on its own line of prstat -Z: the server takes
+   # it from there.
+   echo "[prstat-Z]"
+   prstat -Z -n 1,1 1 1
    ;;
 esac
 echo "[swap]"

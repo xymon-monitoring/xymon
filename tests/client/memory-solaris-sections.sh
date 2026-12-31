@@ -7,8 +7,8 @@
 # background "vmstat 300 2" of the last run, by its heading (#1066). So a
 # global zone sends [memory], "vmstat 1 2" as it prints, only when there is no
 # such sample: on the first run, or when the sample has not finished in
-# time. A non-global zone always sends [memory], its free column computed for
-# the zone. The server side is tests/analysis/memory-solaris-native.sh.
+# time. A non-global zone sends [prstat-Z] as prstat prints it, and no
+# [memory]: the server works the zone's memory out. The server side is tests/analysis/memory-solaris-native.sh.
 #
 # The block from [prtconf] to [swap] is cut out of the script and run with
 # vmstat, prtconf, swap and prstat stubbed, so it runs on any platform.
@@ -16,7 +16,7 @@
 # Pinned here:
 #   - global zone, a vmstat sample waiting: no [memory], and vmstat not run
 #   - global zone, no sample: [memory] is vmstat 1 2's whole output, vmstat run once
-#   - non-global zone: [memory], as before
+#   - non-global zone: [prstat-Z] is the whole output, no [memory], vmstat not run
 
 set -euo pipefail
 # shellcheck source=tests/lib/assert.sh
@@ -55,10 +55,12 @@ echo 'total: 187960k bytes allocated + 115824k reserved = 303784k used, 6424228k
 EOF
 cat > "$STUBS/prstat" <<'EOF'
 #!/bin/sh
-printf 'ZONEID NPROC SWAP RSS MEMORY TIME CPU ZONE\n'
-printf '     1    30 100M 512M   8.3%% 0:00:01 0.1%% myzone\n'
-printf 'Total: 30 processes, 200 lwps, load averages: 0.01, 0.02, 0.03\n'
-printf '     1    30 100M 512M   8.3%% 0:00:01 0.1%% myzone\n'
+[ "$*" = "-Z -n 1,1 1 1" ] || { echo "prstat: unexpected arguments: $*" >&2; exit 1; }
+echo '   PID USERNAME  SIZE   RSS STATE   PRI NICE      TIME  CPU PROCESS/NLWP       '
+echo ' 12345 root     4512K 3180K cpu0     59    0   0:00:00 0.0% prstat/1'
+echo 'ZONEID    NPROC  SWAP   RSS MEMORY      TIME  CPU ZONE                        '
+echo '     1       30  100M  512M   8.3%   0:00:01 0.1% myzone                      '
+echo 'Total: 30 processes, 200 lwps, load averages: 0.01, 0.02, 0.03'
 EOF
 command -v nawk >/dev/null 2>&1 || ln -s "$(command -v awk)" "$STUBS/nawk"
 chmod +x "$STUBS/vmstat" "$STUBS/prtconf" "$STUBS/swap" "$STUBS/prstat"
@@ -88,6 +90,9 @@ assert_contains "[memory]
 assert_equal 1 "$(grep -c . "$work/vmstat.runs")" "vmstat 1 2 must run once"
 
 out=$(run_block myzone)
-assert_contains "[memory]" "$out" "a non-global zone must send [memory], computed for the zone"
+assert_contains "[prstat-Z]
+$("$STUBS/prstat" -Z -n 1,1 1 1)" "$out" "a non-global zone must send prstat -Z's output as it is"
+assert_not_contains "[memory]" "$out" "a non-global zone must not send a [memory] it computed"
+assert_equal 0 "$(grep -c . "$work/vmstat.runs" || true)" "a non-global zone has no use for vmstat 1 2"
 
-pass "xymonclient-sunos.sh sends [memory] from a global zone only when no vmstat sample is waiting"
+pass "xymonclient-sunos.sh sends [memory] from a global zone only when no vmstat sample is waiting, and prstat -Z as printed from another"
