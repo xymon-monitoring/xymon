@@ -514,5 +514,8 @@ nohup sh -c "vmstat 300 2 1>$XYMONTMP/xymon_vmstat.$MACHINEDOTS.$$ 2>&1; mv $XYM
 sleep 5
 if test -f $XYMONTMP/xymon_vmstat.$MACHINEDOTS; then echo "[vmstat]"; cat $XYMONTMP/xymon_vmstat.$MACHINEDOTS; rm -f $XYMONTMP/xymon_vmstat.$MACHINEDOTS; fi
 
+# diskstats: per-drive I/O totals (iostat -D -I; OpenBSD reports read+write combined)
+if command -v iostat >/dev/null 2>&1; then echo "[diskstats]"; iostat -D -I; fi
+
 exit
 

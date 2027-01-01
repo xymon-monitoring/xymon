@@ -1,0 +1,15 @@
+diskstats -- FreeBSD per-device disk I/O graphs from iostat -x -I
+-----------------------------------------------------------------
+
+The FreeBSD client now sends "iostat -x -I" in the [diskstats] section, and
+xymond records per-drive read/write operations and bytes as diskio.<drive>.rrd
+(DERIVE counters), on the same Disk I/O graph the Linux and NetBSD feeds use.
+rops/wops come from the cumulative r/i and w/i columns, rbytes/wbytes from the
+cumulative kr/i and kw/i kilobyte columns. iostat lists every drive (vtbd0,
+ada0, da0, ...); the cd/fd pseudo-devices and FreeBSD's pass (CAM passthrough)
+and md (memory disk) are dropped.
+
+Both ends must be upgraded: an older client sends no [diskstats], and an older
+server ignores it. As with the other feeds, an upgrade does not replace an
+installed graphs.cfg or xymonserver.cfg, so copy the [diskio] graph block and
+add "diskio" to GRAPHS to see it on an existing install.
