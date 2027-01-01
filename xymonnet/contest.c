@@ -49,7 +49,6 @@ static char rcsid[] = "$Id$";
 
 #define MAX_TELNET_CYCLES 5		/* Max loops with telnet options before aborting banner */
 #define SSLSETUP_PENDING -1		/* Magic value for tcptest_t->sslrunning while handshaking */
-#define SLOWLIMSECS	  5		/* How long a socket may be inactive before deemed slow */
 
 /* See http://www.openssl.org/docs/apps/ciphers.html for cipher strings */
 char *ciphersmedium = "MEDIUM";	/* Must be formatted for openssl library */
@@ -220,7 +219,6 @@ tcptest_t *add_tcp_test(char *ip, int port, char *service, ssloptions_t *sslopt,
 
 	newtest->tspec = (tspec ? strdup(tspec) : NULL);
 	newtest->fd = -1;
-	newtest->lastactive = 0;
 	newtest->bytesread = 0;
 	newtest->byteswritten = 0;
 	newtest->open = 0;
@@ -1433,27 +1431,12 @@ void do_tcp_tests(int timeout, int concurrency)
 		  pending, concurrency, absmaxconcurrency);
 
 	while (pending > 0) {
-		int slowrunning, cclimit;
-		time_t slowtimestamp = gettimer() - SLOWLIMSECS;
-
 		/*
 		 * First, see if we need to allocate new sockets and initiate connections.
 		 */
 
-		/*
-		 * We start by counting the number of tests where the latest activity
-		 * happened more than SLOWLIMSECS seconds ago. These are ignored when counting
-		 * how many more tests we can start concurrenly. But never exceed the absolute 
-		 * max. number of concurrently open sockets possible.
-		 */
-		for (item=firstactive, slowrunning = 0; (item != nextinqueue); item=item->next) {
-			if ((item->fd > -1) && (item->lastactive < slowtimestamp)) slowrunning++;
-		}
-		cclimit = concurrency + slowrunning; 
-		if (cclimit > absmaxconcurrency) cclimit = absmaxconcurrency;
-
 		sockok = 1;
-		while (sockok && nextinqueue && (activesockets < cclimit)) {
+		while (sockok && nextinqueue && (activesockets < concurrency)) {
 			/*
 			 * We need to allocate a new socket that has O_NONBLOCK set.
 			 */
@@ -1489,7 +1472,6 @@ void do_tcp_tests(int timeout, int concurrency)
 					 * Initiate the connection attempt ... 
 					 */
 					getntimer(&nextinqueue->timestart);
-					nextinqueue->lastactive = nextinqueue->timestart.tv_sec;
 					nextinqueue->cutoff = nextinqueue->timestart.tv_sec + timeout + 1;
 					res = connect(nextinqueue->fd, (struct sockaddr *)&nextinqueue->addr, nextinqueue->addrlen);
 
@@ -1592,8 +1574,8 @@ void do_tcp_tests(int timeout, int concurrency)
 		}
 
 		/* Ready to go - we have a bunch of connections being established */
-		dbgprintf("%d tests pending - %d active tests, %d slow tests\n", 
-			  pending, activesockets, slowrunning);
+		dbgprintf("%d tests pending - %d active tests\n", 
+			  pending, activesockets);
 
 restartselect:
 		/*
@@ -1733,8 +1715,6 @@ restartselect:
 						int do_talk = 1;
 						unsigned char *outbuf = NULL;
 						unsigned int outlen = 0;
-
-						item->lastactive = timestamp.tv_sec;
 
 						if (!item->open) {
 							/*
@@ -2061,8 +2041,6 @@ restartselect:
 						 * at 0 once the options are taken off the front.
 						 */
 						int iaconly = 0;
-
-						item->lastactive = timestamp.tv_sec;
 
 						/*
 						 * We may be in the process of setting up an SSL connection
