@@ -1,0 +1,12 @@
+vmstat graphs -- NetBSD, OpenBSD and FreeBSD values from the right columns
+--------------------------------------------------------------------------
+
+A NetBSD, OpenBSD or FreeBSD host with vmstat graphs is concerned. Their
+values were taken from fixed columns that current releases no longer print
+in that order, so the CPU graph showed the idle time as user time and no idle
+time at all, and the memory graph showed page faults as free memory; on
+FreeBSD the memory values overflowed. With the server upgraded, each value is
+taken from the column of its name and memory is in KB, so these graphs change
+from the upgrade on: the history before it is wrong and stays so. A DS rule
+on vmstat.rrd for these hosts now sees the real figures: check its levels.
+Linux and Solaris graphs do not change, nor do those of other systems.

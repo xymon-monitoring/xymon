@@ -1947,6 +1947,33 @@ void unix_vmstat_report(char *hostname, char *clientclass, enum ostype_t os,
 	snprintf(msgline, sizeof(msgline), "data %s.vmstat\n%s\n", commafy(hostname), osname(os));
 	addtobuffer(msg, msgline);
 	addtobuffer(msg, p+1);
+
+	/*
+	 * vmstat's column headings, on the line after the data (#546), for
+	 * xymond_rrd to read the columns by name. After it, because an older
+	 * xymond_rrd reads the line after the OS name and stops at its end. The
+	 * heading is the last line above the data that does not start with a
+	 * number: the column names, under the group line (and, on AIX, under a
+	 * row of dashes).
+	 */
+	{
+		char *ln, *heading = NULL;
+		size_t hlen = 0;
+
+		for (ln = vmstatstr; ln && (ln <= p); ln = strchr(ln, '\n'), ln = (ln ? ln+1 : NULL)) {
+			char *w = ln + strspn(ln, " \t");
+
+			if ((*w == '\0') || (*w == '\n') || isdigit((unsigned char)*w)) continue;
+			heading = ln; hlen = strcspn(ln, "\n");
+		}
+
+		if (heading) {
+			if ((STRBUFLEN(msg) > 0) && (STRBUF(msg)[STRBUFLEN(msg)-1] != '\n')) addtobuffer(msg, "\n");
+			addtobufferraw(msg, heading, hlen);
+			addtobuffer(msg, "\n");
+		}
+	}
+
 	combo_add(msg);
 	freestrbuffer(msg);
 }

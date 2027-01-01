@@ -254,12 +254,96 @@ static vmstat_layout_t vmstat_linux22_layout[] = {
 
 #define MAX_VMSTAT_VALUES 30
 
+/*
+ * Reading the columns by their heading (#546). xymond_client sends vmstat's
+ * heading line after the data line; where it is there, and on the platforms
+ * whose vmstat output this was checked against, each dataset is taken from
+ * the column of its name instead of from a fixed position, so a column the
+ * layout above does not expect (NetBSD and OpenBSD print no "w"; the number
+ * of disk columns follows the host's disks) no longer shifts the ones after it.
+ * The dataset names, and so the RRD files and graphs, stay as they are.
+ */
+static struct { char *ds; char *heading; } vmstat_headings[] = {
+	{ "cpu_r", "r" }, { "cpu_b", "b" }, { "cpu_w", "w" },
+	{ "mem_avm", "avm" }, { "mem_free", "free" }, { "mem_free", "fre" },
+	{ "mem_swap", "swap" }, { "mem_swpd", "swpd" }, { "mem_buff", "buff" }, { "mem_cach", "cache" },
+	{ "mem_si", "si" }, { "mem_so", "so" }, { "dsk_bi", "bi" }, { "dsk_bo", "bo" },
+	{ "mem_flt", "flt" }, { "mem_re", "re" }, { "mem_mf", "mf" }, { "mem_pi", "pi" },
+	{ "mem_po", "po" }, { "mem_fr", "fr" }, { "mem_de", "de" }, { "sr", "sr" },
+	{ "cpu_int", "in" }, { "cpu_int", "int" }, { "cpu_syc", "sys" }, { "cpu_csw", "cs" },
+	{ "cpu_usr", "us" }, { "cpu_idl", "id" }, { "cpu_wait", "wa" },
+	/* "sy" is both system calls and system CPU on the BSDs and Solaris, in that
+	   order; Linux prints only the second. cpu_syc and cpu_sys are below. */
+	{ NULL, NULL }
+};
+
+/* A memory column in KB: OpenBSD prints "4860M", FreeBSD the bytes. */
+static long long vmstat_kb(const char *w, enum ostype_t ostype)
+{
+	char *end;
+	double v = strtod(w, &end);
+
+	switch (*end) {
+	  case 'K': return (long long)v;
+	  case 'M': return (long long)(v * 1024);
+	  case 'G': return (long long)(v * 1024 * 1024);
+	  case 'T': return (long long)(v * 1024 * 1024 * 1024);
+	}
+	return ((ostype == OS_FREEBSD) ? (long long)(v / 1024) : (long long)v);
+}
+
+/* Words of a line, at most max; returns how many. */
+static int vmstat_words(char *line, char **words, int max)
+{
+	int n = 0;
+	char *p = strtok(line, " \t\r");
+
+	while (p && (n < max)) { words[n++] = p; p = strtok(NULL, " \t\r"); }
+	return n;
+}
+
+/*
+ * Fill "value" with the dataset "ds" taken by its heading; 0 if the heading
+ * has no such column, and the dataset is unknown.
+ */
+static int vmstat_by_heading(char *ds, char **head, char **data, int n, int diskidx, enum ostype_t ostype, long long *value)
+{
+	int i, col = -1, sy1 = -1, sy2 = -1, sr = -1, faults = -1;
+
+	for (i = 0; (i < n); i++) {
+		if (strcmp(head[i], "sy") == 0) { if (sy1 < 0) sy1 = i; else sy2 = i; }
+		if ((strcmp(head[i], "sr") == 0) && (sr < 0)) sr = i;
+		if (((strcmp(head[i], "in") == 0) || (strcmp(head[i], "int") == 0)) && (faults < 0)) faults = i;
+	}
+
+	if (strcmp(ds, "cpu_sys") == 0) col = ((sy2 >= 0) ? sy2 : sy1);
+	else if ((strcmp(ds, "cpu_syc") == 0) && (sy2 >= 0)) col = sy1;
+	else if ((strncmp(ds, "dsk_", 4) == 0) && strcmp(ds, "dsk_bi") && strcmp(ds, "dsk_bo")) {
+		/* A BSD disk column: the diskidx-th between "sr" and the faults */
+		if ((sr >= 0) && (faults > sr + 1 + diskidx)) col = sr + 1 + diskidx;
+	}
+	if (col < 0) {
+		int h;
+
+		for (h = 0; (col < 0) && vmstat_headings[h].ds; h++) {
+			if (strcmp(vmstat_headings[h].ds, ds) != 0) continue;
+			for (i = 0; (i < n); i++) if (strcmp(head[i], vmstat_headings[h].heading) == 0) { col = i; break; }
+		}
+	}
+	if (col < 0) return 0;
+
+	if ((strcmp(ds, "mem_avm") == 0) || (strcmp(ds, "mem_free") == 0)) *value = vmstat_kb(data[col], ostype);
+	else *value = strtoll(data[col], NULL, 10);
+	return 1;
+}
+
 int do_vmstat_rrd(char *hostname, char *testname, char *classname, char *pagepaths, char *msg, time_t tstamp)
 {
 	enum ostype_t ostype;
 	vmstat_layout_t *layout = NULL;
 	char *datapart = msg;
 	int values[MAX_VMSTAT_VALUES];
+	char *headline = NULL, *dataline = NULL;
 	int defcount, defidx, datacount, result;
 	char *p;
 	char **creparams;
@@ -288,16 +372,24 @@ int do_vmstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 
 	/* Pick up the values in the datapart line. Stop at newline. */
 	p = strchr(datapart, '\n'); if (p) *p = '\0';
+	/* The heading line after it, if xymond_client sent one (#546) */
+	if (p && *(p+1) && !isdigit((unsigned char)*(p+1 + strspn(p+1, " \t")))) {
+		char *e;
+
+		headline = strdup(p+1);
+		e = strchr(headline, '\n'); if (e) *e = '\0';
+	}
+	dataline = strdup(datapart);
 	p = strtok(datapart, " "); datacount = 0;
 	while (p && (datacount < MAX_VMSTAT_VALUES)) {
  
          /* Removing . and , from the numbers */
          char *p1, *p2;
          while ( (p1 = strchr(p,'.')) != NULL ) {
-            strcpy (p1, p1+1) ;
+            memmove(p1, p1+1, strlen(p1+1)+1);	/* overlapping: not strcpy */
          }
          while ( (p2 = strchr(p,',')) != NULL ) {
-            strcpy (p2, p2+1) ;
+            memmove(p2, p2+1, strlen(p2+1)+1);
          }
  
 		values[datacount++] = atoi(p);
@@ -347,13 +439,15 @@ int do_vmstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 		layout = vmstat_rhel3_layout; break;
 	  case OS_UNKNOWN:
 		errprintf("Host '%s' reports vmstat for an unknown OS\n", hostname);
-		return -1;
+		break;
 	  default:
 		errprintf("Cannot handle vmstat from host '%s' \n", hostname);
-		return -1;
+		break;
 	}
 
 	if (layout == NULL) {
+		if (headline) xfree(headline);
+		if (dataline) xfree(dataline);
 		return -1;
 	}
 
@@ -370,16 +464,47 @@ int do_vmstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 
 	/* Setup the update string, picking out values according to the layout */
 	p = rrdvalues + snprintf(rrdvalues, sizeof(rrdvalues), "%d", (int)tstamp);
-	for (defidx=0; (defidx < defcount); defidx++) {
-		int dataidx = layout[defidx].index;
+	{
+		char *head[MAX_VMSTAT_VALUES], *data[MAX_VMSTAT_VALUES];
+		int nhead = 0, ndata = 0, byheading = 0, diskidx = 0;
 
-		if ((dataidx >= datacount) || (dataidx == -1)) {
-			p += snprintf(p, sizeof(rrdvalues)-(p-rrdvalues), ":U");
+		/* By heading only where the output was checked; the others keep
+		   their layout, and so does a heading that does not match the row. */
+		switch (ostype) {
+		  case OS_LINUX: case OS_FREEBSD: case OS_NETBSD: case OS_OPENBSD: case OS_SOLARIS:
+			if (headline && dataline) {
+				nhead = vmstat_words(headline, head, MAX_VMSTAT_VALUES);
+				ndata = vmstat_words(dataline, data, MAX_VMSTAT_VALUES);
+				byheading = ((nhead > 0) && (nhead == ndata));
+			}
+			break;
+		  default: break;
 		}
-		else {
-			p += snprintf(p, sizeof(rrdvalues)-(p-rrdvalues), ":%d", values[layout[defidx].index]);
+
+		for (defidx=0; (defidx < defcount); defidx++) {
+			int dataidx = layout[defidx].index;
+
+			if (byheading) {
+				long long v;
+				int isdisk = ((strncmp(layout[defidx].name, "dsk_", 4) == 0) &&
+					      strcmp(layout[defidx].name, "dsk_bi") && strcmp(layout[defidx].name, "dsk_bo"));
+
+				if (vmstat_by_heading(layout[defidx].name, head, data, nhead, diskidx, ostype, &v))
+					p += snprintf(p, sizeof(rrdvalues)-(p-rrdvalues), ":%lld", v);
+				else
+					p += snprintf(p, sizeof(rrdvalues)-(p-rrdvalues), ":U");
+				if (isdisk) diskidx++;
+			}
+			else if ((dataidx >= datacount) || (dataidx == -1)) {
+				p += snprintf(p, sizeof(rrdvalues)-(p-rrdvalues), ":U");
+			}
+			else {
+				p += snprintf(p, sizeof(rrdvalues)-(p-rrdvalues), ":%d", values[layout[defidx].index]);
+			}
 		}
 	}
+	if (headline) xfree(headline);
+	if (dataline) xfree(dataline);
 
 	result = create_and_update_rrd(hostname, testname, classname, pagepaths, creparams, NULL);
 
