@@ -5,7 +5,8 @@
 #
 # The darwin backend of xymond_client (xymond/client/darwin.c) fills all three
 # rows of the memory status, as the Linux and BSD backends do, from the
-# client's [meminfo] (vm_stat) and [swapusage] (sysctl vm.swapusage) sections:
+# client's [vm_stat] (vm_stat; [meminfo] until the section was named after
+# the tool) and [swapusage] (sysctl vm.swapusage) sections:
 #
 #   Real/Physical   every page but the free ones, over every page vm_stat
 #                   counts: free, active, inactive, speculative, wired, and
@@ -24,6 +25,8 @@
 #     and third, which they could not while the backend passed -1 for them
 #   - a client without [swapusage], as every darwin client before this change
 #     sends, keeps the first two rows and shows no Swap/Page row
+#   - vm_stat is read from [vm_stat], as the client sends it now, and from
+#     [meminfo], as a client that has not been upgraded sends it
 #   - a vm_stat without the speculative and compressor lines (OS X 10.8 and
 #     earlier) still yields the first two rows, with those pages counted as 0
 
@@ -48,7 +51,7 @@ MEMSWAP 50 70
 EOF
 
 out=$(printf '%s' '@@client|1755640000|127.0.0.1|modern.test|darwin|darwin|
-[meminfo]
+[vm_stat]
 Mach Virtual Memory Statistics: (page size of 16384 bytes)
 Pages free:                                    64000.
 Pages active:                                 128000.

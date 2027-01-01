@@ -505,7 +505,7 @@ fi
 
 echo "[mount]"
 mount
-echo "[meminfo]"
+echo "[vm_stat]"
 vm_stat
 echo "[swapusage]"
 sysctl vm.swapusage
