@@ -485,7 +485,7 @@ netstat -rn
 echo "[netstat]"
 netstat -s
 echo "[ifstat]"
-netstat -i -b -n | egrep -v "^lo|<Link"
+netstat -i -b -n
 echo "[ports]"
 (netstat -na -f inet; netstat -na -f inet6) | grep "^tcp"
 echo "[ps]"

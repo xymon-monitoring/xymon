@@ -152,6 +152,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *netstatstr;
 	char *vmstatstr;
 	char *ifstatstr;
+	char *netdevstr;
 	char *portsstr;
 	char *mdstatstr;
 	char *diskstatsstr;
@@ -177,6 +178,7 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	msgsstr = getdata("msgs");
 	netstatstr = getdata("netstat");
 	ifstatstr = getdata("ifstat");
+	netdevstr = getdata("netdev");
 	vmstatstr = getdata("vmstat");
 	portsstr = getdata("ports");
 	mdstatstr = getdata("mdstat");
@@ -233,6 +235,13 @@ void handle_linux_client(char *hostname, char *clienttype, enum ostype_t os,
 	deltacount_report(hostname, clienttype, os, hinfo, fromline, timestr);
 
 	unix_netstat_report(hostname, clienttype, os, hinfo, fromline, timestr, netstatstr);
+	/*
+	 * [netdev] is /proc/net/dev, where ifconfig takes its counters from. It
+	 * goes first: it is there without ifconfig, and does not vary with its
+	 * version. [ifstat] is for a client that sends no [netdev], or an empty
+	 * one; only /proc/net/dev's interface lines have a colon, not its heading.
+	 */
+	if (netdevstr && strchr(netdevstr, ':')) ifstatstr = netdevstr;
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
 	unix_diskstats_report(hostname, clienttype, os, hinfo, fromline, timestr, diskstatsstr);

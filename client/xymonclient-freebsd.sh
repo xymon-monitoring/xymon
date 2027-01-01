@@ -493,7 +493,7 @@ ifconfig -a
 echo "[route]"
 netstat -rn
 echo "[ifstat]"
-netstat -ibnW | egrep "<Link|Name" | grep -v ^lo
+netstat -ibnW
 echo "[netstat]"
 netstat -s
 echo "[ports]"

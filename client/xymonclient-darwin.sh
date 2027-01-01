@@ -516,7 +516,7 @@ netstat -rn
 echo "[netstat]"
 netstat -s
 echo "[ifstat]"
-netstat -ibn | egrep -v "^lo|<Link"
+netstat -ibn
 echo "[ports]"
 # macOS 27 hands the socket table (the pcblist sysctls behind netstat -an) only
 # to processes whose ancestry is Apple-signed: forked from an ad-hoc signed

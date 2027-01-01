@@ -16,21 +16,35 @@ static char *ifstat_params[] = { "DS:bytesSent:DERIVE:600:0:U",
 static void *ifstat_tpl       = NULL;
 
 
+/*
+ * An interface's name, where its characters are not known to be fewer. It
+ * becomes a file name and is shown on web pages, so one with others is not taken.
+ */
+#define IFNAME "([A-Za-z0-9_.@+-]+)"
+
 /* eth0   Link encap:                                                 */
 /*        RX bytes: 1829192 (265.8 MiB)  TX bytes: 1827320 (187.7 MiB */
 static const char *ifstat_linux_exprs[] = {
 	"^([a-z0-9]+(?:_[0-9]+)?:*|lo:?)\\s", /* (?:...) non-capturing: 1 group = 1 arg */
 	"^\\s+RX bytes:([0-9]+) .*TX bytes.([0-9]+) ",
 	"^\\s+RX packets\\s+[0-9]+\\s+bytes\\s+([0-9]+) ",
-	"^\\s+TX packets\\s+[0-9]+\\s+bytes\\s+([0-9]+) "
+	"^\\s+TX packets\\s+[0-9]+\\s+bytes\\s+([0-9]+) ",
+	/*
+	 * /proc/net/dev: bytes received come first after the name, which old
+	 * kernels do not part with a blank, bytes sent ninth. Columns a later
+	 * kernel appends are let pass.
+	 *   eth0: 15366343     798    0    0    0     0          0         0    43973     596    0 ...
+	 */
+	"^\\s*" IFNAME ":\\s*([0-9]+)(?:\\s+[0-9]+){7}\\s+([0-9]+)(?:\\s+[0-9]+){7}(?=\\s|$)"
 };
 
 /* Name    Mtu Network       Address              Ipkts Ierrs Idrop     Ibytes    Opkts Oerrs     Obytes  Coll */
 /* em0    1500 <Link#1>      14:da:e9:d2:10:b8 505128976    54     0 610016288902 294395839    14 290951791879     0 */
 /* tun0   1500 <Link#3>      tun0                     0     0     0          0        5     0        436     0 */
 /* Note: FreeBSD 9 and 10 have a blank column for "Address" when the interface doesn't have a MAC address */
+/* A "*" after the name marks an interface that is down */
 static const char *ifstat_freebsd_exprs[] = {
-	"^([a-z0-9]+)\\s+\\d+\\s+<Link#\\d+>\\s+.*\\s+\\d+\\s+[0-9-]+\\s+[0-9-]+\\s+(\\d+)\\s+\\d+\\s+[0-9-]+\\s+(\\d+)\\s+[0-9-]+"
+	"^" IFNAME "\\*?\\s+\\d+\\s+<Link#\\d+>\\s+.*\\s+\\d+\\s+[0-9-]+\\s+[0-9-]+\\s+(\\d+)\\s+\\d+\\s+[0-9-]+\\s+(\\d+)\\s+[0-9-]+"
 };
 
 /* Name    Mtu Network       Address         Ipkts Ierrs Idrop     Ibytes    Opkts Oerrs     Obytes  Coll */
@@ -58,6 +72,22 @@ en0   1500  130.223.20/24 130.223.20.20   2013711826     - 2131205566781 3316488
 */
 static const char *ifstat_darwin_exprs[] = {
 	"^([a-z0-9]+)\\s+\\d+\\s+[0-9.\\/]+\\s+[0-9.]+\\s+\\d+\\s+[0-9-]+\\s+(\\d+)\\s+\\d+\\s+[0-9-]+\\s+(\\d+)\\s+[0-9-]+"
+};
+
+/*
+ * The <Link> rows of the three above, one per interface with or without an
+ * address. "Address" is blank for an interface that has no hardware address, so
+ * the columns are told from the end of the row; a "*" marks one that is down.
+ *
+ * vio0    1500  <Link>      52:54:00:12:34:56    2601732     139877
+ * enc0*   0     <Link>                                 0          0
+ *
+ * en0        1500  <Link#7>    ae:b5:5d:d6:71:06     2719     0    2352180     2276     0     803604     0
+ * utun0      1500  <Link#8>                             0     0          0        1     0        100     0
+ */
+static const char *ifstat_bsdlink_exprs[] = {
+	"^" IFNAME "\\*?\\s+\\d+\\s+<Link>\\s+(?:\\S*[^\\s0-9]\\S*\\s+)?(\\d+)\\s+(\\d+)\\s*$",
+	"^" IFNAME "\\*?\\s+\\d+\\s+<Link#\\d+>\\s+(?:\\S*[^\\s0-9]\\S*\\s+)?\\d+\\s+[0-9-]+\\s+(\\d+)\\s+\\d+\\s+[0-9-]+\\s+(\\d+)\\s+[0-9-]+\\s*$"
 };
 
 /* dmfe:0:dmfe0:obytes64   107901705585  */
@@ -116,6 +146,7 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 	static pcre2_code **ifstat_openbsd_pcres = NULL;
 	static pcre2_code **ifstat_netbsd_pcres = NULL;
 	static pcre2_code **ifstat_darwin_pcres = NULL;
+	static pcre2_code **ifstat_bsdlink_pcres = NULL;
 	static pcre2_code **ifstat_solaris_pcres = NULL;
 	static pcre2_code **ifstat_aix_pcres = NULL;
 	static pcre2_code **ifstat_hpux_pcres = NULL;
@@ -124,7 +155,7 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 	enum ostype_t ostype;
 	char *datapart = msg;
 	char *bol, *eoln, *ifname, *rxstr, *txstr, *dummy;
-	int dmatch;
+	int dmatch, linkrows, onlyexisting = 0;
 
 	void *xmh;
 	pcre2_code *ifname_filter_pcre = NULL;
@@ -150,6 +181,8 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 						 (sizeof(ifstat_netbsd_exprs) / sizeof(ifstat_netbsd_exprs[0])));
 		ifstat_darwin_pcres = compile_exprs("DARWIN", ifstat_darwin_exprs, 
 						 (sizeof(ifstat_darwin_exprs) / sizeof(ifstat_darwin_exprs[0])));
+		ifstat_bsdlink_pcres = compile_exprs("BSDLINK", ifstat_bsdlink_exprs,
+						 (sizeof(ifstat_bsdlink_exprs) / sizeof(ifstat_bsdlink_exprs[0])));
 		ifstat_solaris_pcres = compile_exprs("SOLARIS", ifstat_solaris_exprs, 
 						 (sizeof(ifstat_solaris_exprs) / sizeof(ifstat_solaris_exprs[0])));
 		ifstat_aix_pcres = compile_exprs("AIX", ifstat_aix_exprs, 
@@ -182,6 +215,12 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 	dmatch = 0;
 	ifname = rxstr = txstr = dummy = NULL;
 
+	/*
+	 * A client that sends netstat's <Link> rows sends the rows of the
+	 * addresses as well: only the first are read then.
+	 */
+	linkrows = (strstr(datapart, "<Link") != NULL);
+
 	bol = datapart;
 	while (bol) {
 		eoln = strchr(bol, '\n'); if (eoln) *eoln = '\0';
@@ -193,7 +232,24 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 		  case OS_ZVM:
 		  case OS_ZVSE:
 		  case OS_ZOS:
-			if (pickdata(bol, ifstat_linux_pcres[0], 1, /*nargs*/1, &ifname)) {
+			if (pickdata(bol, ifstat_linux_pcres[4], 1, /*nargs*/3, &ifname, &rxstr, &txstr)) {
+				if (strcmp(ifname, "lo") == 0) {
+					xfree(ifname); xfree(rxstr); xfree(txstr);
+					ifname = rxstr = txstr = NULL;
+					dmatch = 0;
+				}
+				else {
+					/*
+					 * /proc/net/dev also lists what is down or unused (sit0,
+					 * dummy0 ...). Without any traffic an interface gets no new
+					 * graph, but one that has a graph keeps it going: its
+					 * counters are 0 after a reboot.
+					 */
+					dmatch = 7;
+					onlyexisting = ((strcmp(rxstr, "0") == 0) && (strcmp(txstr, "0") == 0));
+				}
+			}
+			else if (pickdata(bol, ifstat_linux_pcres[0], 1, /*nargs*/1, &ifname)) {
 				/*
 				 * Linux' netif aliases mess up things. 
 				 * Clear everything when we see an interface name.
@@ -223,16 +279,16 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 			 * See if we match this expression, and if not then fall back to
 			 * the old regex without that field.
 			 */
-			if (pickdata(bol, ifstat_freebsdV8_pcres[0], 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
+			if (!linkrows && pickdata(bol, ifstat_freebsdV8_pcres[0], 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
 			else if (pickdata(bol, ifstat_freebsd_pcres[0], 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
 			break;
 
 		  case OS_OPENBSD:
-			if (pickdata(bol, ifstat_openbsd_pcres[0], 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
+			if (pickdata(bol, (linkrows ? ifstat_bsdlink_pcres[0] : ifstat_openbsd_pcres[0]), 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
 			break;
 
 		  case OS_NETBSD:
-			if (pickdata(bol, ifstat_netbsd_pcres[0], 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
+			if (pickdata(bol, (linkrows ? ifstat_bsdlink_pcres[0] : ifstat_netbsd_pcres[0]), 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
 			break;
 
 		  case OS_SOLARIS: 
@@ -280,7 +336,7 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 			break;
 
 		  case OS_DARWIN:
-			if (pickdata(bol, ifstat_darwin_pcres[0], 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
+			if (pickdata(bol, (linkrows ? ifstat_bsdlink_pcres[1] : ifstat_darwin_pcres[0]), 0, /*nargs*/3, &ifname, &rxstr, &txstr)) dmatch = 7;
 			break;
 
 		  case OS_WIN32_BBWIN:
@@ -297,11 +353,22 @@ int do_ifstat_rrd(char *hostname, char *testname, char *classname, char *pagepat
 		}
 
 		if ((dmatch == 7) && ifname && rxstr && txstr) {
-			if (!ifname_filter_pcre || matchregex(ifname, ifname_filter_pcre)) {
+			int loopback = 0;
+
+			if (linkrows) {
+				/* They list the loopback too: lo0, and more that FreeBSD's jails use */
+				loopback = ((strncmp(ifname, "lo", 2) == 0) && (ifname[2+strspn(ifname+2, "0123456789")] == '\0'));
+				/* ... and what is down or unused, as /proc/net/dev does */
+				onlyexisting = ((strcmp(rxstr, "0") == 0) && (strcmp(txstr, "0") == 0));
+			}
+
+			if (!loopback && (!ifname_filter_pcre || matchregex(ifname, ifname_filter_pcre))) {
 				setupfn2("%s.%s.rrd", "ifstat", ifname);
 				snprintf(rrdvalues, sizeof(rrdvalues), "%d:%s:%s", (int)tstamp, txstr, rxstr);
-				create_and_update_rrd(hostname, testname, classname, pagepaths, ifstat_params, ifstat_tpl);
+				if (!onlyexisting || rrd_file_exists(hostname))
+					create_and_update_rrd(hostname, testname, classname, pagepaths, ifstat_params, ifstat_tpl);
 			}
+			onlyexisting = 0;
 
 			xfree(ifname); xfree(rxstr); xfree(txstr);
 			if (dummy) xfree(dummy);
