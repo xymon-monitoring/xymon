@@ -168,7 +168,7 @@ report "root-lane" 'chmod +[-+=rwx]*[0-7]?[0-5][0-7][0-7]([^0-9]|$)|chmod +[ugoa
 # in-tree header needs. Generated directories are deliberately NOT flagged:
 # rrd-api-compat.sh puts its mock <rrd.h> on -I precisely so that an angle
 # include finds it.
-report "include-shadow" '\-I *"?\$\{?ROOT' \
+report "include-shadow" '-I *"?\$\{?ROOT' \
 	"an -I source directory also answers <angle> includes; use -iquote (macOS: lib/availability.h captures the SDK's Availability.h)"
 
 # A test replaces an OS primitive by naming the helper that holds it, not by
