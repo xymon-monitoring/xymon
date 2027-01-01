@@ -667,6 +667,12 @@ header in the mail. Default: "mail \-s"
 .IP "\fBMAILC\fR"
 Command used to send alerts via e-mail in a form that does not
 have a "Subject" in the mail. Default: "mail"
+.IP
+Both are run directly: the setting is a program followed by its
+arguments, split on blanks, and the subject and the recipients are
+passed to the program as further arguments. The command is not handed
+to a shell, so shell constructs in the setting \(em a pipe, a
+redirection, a variable or command substitution \(em have no effect.
 
 .IP "\fBSVCCODES\fR"
 Maps status-columns to numeric service-codes. The numeric codes are

@@ -184,6 +184,54 @@ static char *message_recipient(char *reciptext, char *hostname, char *svcname, c
 	return result;
 }
 
+/*
+ * Run the mail program directly, without a shell.
+ *
+ * mailcmd is the MAIL or MAILC setting: a program name and its options,
+ * separated by blanks (e.g. "mail -s"). The subject and the recipients are
+ * passed to the program as its own arguments, so a subject may hold any
+ * character -- quotes, blanks, $ -- and reaches the program verbatim, with
+ * no shell to re-read it. Returns a pipe to the program's stdin, or NULL.
+ */
+static FILE *open_mailer(char *mailcmd, char *subject, char *recipients, pid_t *pid)
+{
+	char *argv[64], *cmd = strdup(mailcmd), *rcpt = strdup(recipients), *tok;
+	int argc = 0, fd[2];
+	FILE *result = NULL;
+
+	/* The two caps keep argv[] in bounds: at most 30 command tokens (argv[0..29]),
+	   then the subject (argv[30] at most), then recipients up to argv[62], then
+	   argv[63] = NULL. A setting longer than that is truncated, not overrun. */
+	for (tok = strtok(cmd, " \t"); (tok && (argc < 30)); tok = strtok(NULL, " \t")) argv[argc++] = tok;
+	if (argc == 0) { xfree(cmd); xfree(rcpt); return NULL; }	/* empty or blank command: send nothing */
+	if (subject) argv[argc++] = subject;
+	for (tok = strtok(rcpt, " \t"); (tok && (argc < 63)); tok = strtok(NULL, " \t")) argv[argc++] = tok;
+	argv[argc] = NULL;
+
+	if (pipe(fd) == 0) {
+		*pid = fork();
+		if (*pid == 0) {
+			if (dup2(fd[0], STDIN_FILENO) == -1) _exit(127);
+			if (fd[0] != STDIN_FILENO) close(fd[0]);
+			close(fd[1]);
+			execvp(argv[0], argv);
+			_exit(127);
+		}
+		close(fd[0]);
+		if (*pid > 0) {
+			result = fdopen(fd[1], "w");
+			if (!result) {	/* reap the child we cannot feed, so it neither blocks nor lingers */
+				close(fd[1]);
+				while ((waitpid(*pid, NULL, 0) == -1) && (errno == EINTR)) ;
+			}
+		}
+		else close(fd[1]);
+	}
+
+	xfree(cmd); xfree(rcpt);
+	return result;
+}
+
 static char *message_subject(activealerts_t *alert, recip_t *recip)
 {
 	static char subj[250];
@@ -449,39 +497,27 @@ void send_alert(activealerts_t *alert, FILE *logfd)
 
 		  case M_MAIL:
 			{
-				char cmd[32768];
+				char *mailcmd;
 				char *mailsubj;
 				char *mailrecip;
+				pid_t mailpid;
 				FILE *mailpipe;
-
-				MEMDEFINE(cmd);
 
 				mailsubj = message_subject(alert, recip);
 				mailrecip = message_recipient(recip->recipient, alert->hostname, alert->testname, colorname(alert->color));
 
-				if (mailsubj) {
-					if (xgetenv("MAIL")) 
-						sprintf(cmd, "%s \"%s\" ", xgetenv("MAIL"), mailsubj);
-					else if (xgetenv("MAILC"))
-						sprintf(cmd, "%s -s \"%s\" ", xgetenv("MAILC"), mailsubj);
-					else 
-						sprintf(cmd, "mail -s \"%s\" ", mailsubj);
-				}
-				else {
-					if (xgetenv("MAILC"))
-						sprintf(cmd, "%s ", xgetenv("MAILC"));
-					else 
-						sprintf(cmd, "mail ");
-				}
-				strcat(cmd, mailrecip);
+				/* With a subject use MAIL (it carries one), else MAILC. */
+				mailcmd = xgetenv(mailsubj ? "MAIL" : "MAILC");
+				if (!mailcmd) mailcmd = (mailsubj ? "mail -s" : "mail");
 
-				traceprintf("Mail alert with command '%s'\n", cmd);
-				if (testonly) { MEMUNDEFINE(cmd); break; }
+				traceprintf("Mail alert with command '%s', subject '%s', recipient '%s'\n", mailcmd, (mailsubj ? mailsubj : ""), mailrecip);
+				if (testonly) break;
 
-				mailpipe = popen(cmd, "w");
+				mailpipe = open_mailer(mailcmd, mailsubj, mailrecip, &mailpid);
 				if (mailpipe) {
 					fprintf(mailpipe, "%s", message_text(alert, recip));
-					pclose(mailpipe);
+					fclose(mailpipe);
+					while ((waitpid(mailpid, NULL, 0) == -1) && (errno == EINTR)) ;
 					if (logfd) {
 						init_timestamp();
 						fprintf(logfd, "%s %s.%s (%s) %s[%d] %ld %d",
@@ -498,11 +534,9 @@ void send_alert(activealerts_t *alert, FILE *logfd)
 					}
 				}
 				else {
-					errprintf("ERROR: Cannot open command pipe for '%s' - alert lost!\n", cmd);
+					errprintf("ERROR: Cannot open command pipe for '%s' - alert lost!\n", mailcmd);
 					traceprintf("Mail pipe failed - alert lost\n");
 				}
-
-				MEMUNDEFINE(cmd);
 			}
 			break;
 

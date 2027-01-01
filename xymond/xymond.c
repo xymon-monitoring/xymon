@@ -1435,6 +1435,11 @@ static void get_hts_ip(char *msg, char *sender, char *origin,
 		testname = strchr(hosttest, '.');
 		if (testname) { *testname = '\0'; testname++; }
 		is_summary = 1;
+		if (strcmp(hostname, "summary") != 0) {
+			errprintf("Bogus message from %s: Summary for host '%s'\n", sender, hostname);
+			colstr = NULL;	/* reject: free firstline at done:, with no status and no downtime rewrite */
+			goto done;
+		}
 	}
 	else {
 		char *knownhostname;
@@ -1480,9 +1485,10 @@ static void get_hts_ip(char *msg, char *sender, char *origin,
 
 		/* Disallow new, weird test names - Note: a future version of Xymon may restrict this further and not preserve case */
 		/* NB: Summary messages are stored under the pseudo-host 'summary' but have invalid test names unpacked by xymongen */
-		if (!twalk && !is_summary && (strlen(testname) != strspn(testname, "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:\\/_-")) ) {
+		if (!twalk && (strlen(testname) != strspn(testname, is_summary ? "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:\\/_-." : "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ:\\/_-")) ) {
 			errprintf("Bogus message from %s: Invalid new testname '%s'\n", sender, testname);
-			return;
+			colstr = NULL;	/* reject: free firstline at done:, with no status and no downtime rewrite */
+			goto done;
 		}
 		if (createlog && (twalk == NULL)) twalk = create_testinfo(testname);
 	}

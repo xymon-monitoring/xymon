@@ -787,7 +787,13 @@ Section: File Formats (5)<br/>Updated: Version 4.3.31: 6 Nov 2026<br/><a href="#
   </dd>
   <dt id="MAILC"><a class="permalink" href="#MAILC"><b>MAILC</b></a></dt>
   <dd>Command used to send alerts via e-mail in a form that does not have a
-      &quot;Subject&quot; in the mail. Default: &quot;mail&quot;
+      &quot;Subject&quot; in the mail. Default: &quot;mail&quot;</dd>
+  <dt></dt>
+  <dd>Both are run directly: the setting is a program followed by its arguments,
+      split on blanks, and the subject and the recipients are passed to the
+      program as further arguments. The command is not handed to a shell, so
+      shell constructs in the setting &#x2014; a pipe, a redirection, a variable
+      or command substitution &#x2014; have no effect.
     <p class="Pp"></p>
   </dd>
   <dt id="SVCCODES"><a class="permalink" href="#SVCCODES"><b>SVCCODES</b></a></dt>
