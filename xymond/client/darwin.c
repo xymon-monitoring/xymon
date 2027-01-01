@@ -22,6 +22,85 @@ static long darwin_pagecount(char *meminfostr, char *label)
 	return (p ? atol(p+1) : -1);
 }
 
+/* A figure of df: "-", or digits, with a decimal point, a unit or "%" */
+static int darwin_df_figure(char *s, size_t len)
+{
+	size_t n;
+
+	if ((len == 1) && (*s == '-')) return 1;
+	if ((len > 1) && (*s == '-')) { s++; len--; }
+	if (!isdigit((unsigned char)*s)) return 0;
+	n = strspn(s, "0123456789.");
+	if (n >= len) return 1;
+	if (s[n] == '%') return (n+1 == len);
+	while ((n < len) && isalpha((unsigned char)s[n])) n++;
+	return (n == len);
+}
+
+/*
+ * macOS names volumes and shares freely: "/Volumes/My Disk", "//me@nas/My Share",
+ * "map auto_home". The reports are read a column at a time, so a blank in the
+ * device name moves every figure, and one in the mount point cuts it short. The
+ * client wrote such blanks as "_", and the names in the graphs and in
+ * analysis.cfg have them: do the same for one that sends df's output as it is.
+ *
+ * The header says how many figures are between the two names. A row's figures
+ * are the first such run with a mount point, "/...", right after it; what is
+ * before it is the device. A row without one is left as it is.
+ *
+ * Returns a copy, for the caller to free: no longer than the section.
+ */
+#define DARWIN_DF_WORDS 100
+static char *darwin_df_names(char *dfstr)
+{
+	char *result, *out, *bol, *nl;
+	int nfig = -1;
+
+	if (!dfstr) return NULL;
+
+	result = out = (char *)malloc(strlen(dfstr) + 1);
+	for (bol = dfstr; *bol; bol = nl + 1) {
+		char *w[DARWIN_DF_WORDS], *p, *eol;
+		size_t l[DARWIN_DF_WORDS];
+		int n = 0, dev = 0, i;
+
+		nl = strchr(bol, '\n');
+		eol = (nl ? nl : bol + strlen(bol));
+		for (p = bol + strspn(bol, " \t"); ((p < eol) && (n < DARWIN_DF_WORDS)); p += strspn(p, " \t")) {
+			w[n] = p; l[n] = strcspn(p, " \t\r\n");
+			if (l[n] == 0) break;
+			p += l[n++];
+		}
+
+		if (nfig == -1) {
+			for (i = 1; (i < n); i++) if ((l[i] == 7) && (strncmp(w[i], "Mounted", 7) == 0)) nfig = i - 1;
+		}
+		else if ((nfig > 0) && (n < DARWIN_DF_WORDS)) {
+			for (dev = 1; (dev + nfig < n); dev++) {
+				for (i = dev; ((i < dev + nfig) && darwin_df_figure(w[i], l[i])); i++) ;
+				if ((i == dev + nfig) && (*w[i] == '/')) break;
+			}
+			if (dev + nfig >= n) dev = 0;
+		}
+
+		if (dev) {
+			for (i = 0; (i < n); i++) {
+				if (i > 0) *out++ = (((i < dev) || (i > dev + nfig)) ? '_' : ' ');
+				memcpy(out, w[i], l[i]); out += l[i];
+			}
+		}
+		else {
+			memcpy(out, bol, eol - bol); out += (eol - bol);
+		}
+
+		if (!nl) break;
+		*out++ = '\n';
+	}
+	*out = '\0';
+
+	return result;
+}
+
 void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os, 
 			  void *hinfo, char *sender, time_t timestamp, 
 			  char *clientdata)
@@ -66,12 +145,16 @@ void handle_darwin_client(char *hostname, char *clienttype, enum ostype_t os,
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
-	/* Both spellings, deliberately: the client sends "Available" since it
-	   moved to df -P in 4.3.31, and "Avail" before that. Dropping "Avail"
+	/* Both spellings, deliberately: the client sends df -P -k, headed
+	   "Available", and before that df -P -H, headed "Avail". Dropping "Avail"
 	   silently loses every older client, and no test can catch it -- the suite
 	   only runs the client it ships with. */
+	dfstr = darwin_df_names(dfstr);
+	inodestr = darwin_df_names(inodestr);
 	unix_disk_report(hostname, clienttype, os, hinfo, fromline, timestr, "Avail|Available", "Capacity", "Mounted", dfstr);
 	unix_inode_report(hostname, clienttype, os, hinfo, fromline, timestr, "ifree", "iused", "%iused", "Mounted", inodestr);
+	if (dfstr) xfree(dfstr);
+	if (inodestr) xfree(inodestr);
 	unix_procs_report(hostname, clienttype, os, hinfo, fromline, timestr, "COMMAND", NULL, psstr);
 	unix_ports_report(hostname, clienttype, os, hinfo, fromline, timestr, 3, 4, 5, portsstr);
 

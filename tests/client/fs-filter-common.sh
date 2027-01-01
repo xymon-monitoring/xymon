@@ -204,7 +204,8 @@ fsf_run() {
 # Roles (set before fsf_write_stub):
 #   FSF_LOCAL_TYPE/_MP     an ordinary local filesystem: always reported
 #   FSF_PSEUDO_TYPE/_MP    a pseudo/always-full type excluded by default
-#   FSF_NOINODE_TYPE/_MP   real disk usage, no inode limit: [df] yes, [inode] no
+#   FSF_NOINODE_TYPE/_MP   real disk usage, no inode limit: in [df], and in
+#                          [inode] as df prints it: the server leaves it out
 #   FSF_REMOTE_TYPE/_MP    a remote filesystem: hidden unless LOCAL_ONLY=no
 #   FSF_EXTRA_TYPE/_MP     not a default anywhere, for EXCLUDE_TYPES tests
 #   FSF_DECOY              a type token whose glob would match a file in $TMP
@@ -266,6 +267,7 @@ if [ -z "\$_rows" ]; then
 fi
 if [ -n "\$_inode" ]; then
 	printf '$FSF_INODE_HEADER\n'
+	[ -n "\${DF_ODD:-}" ] && printf '%s\n' '/dev/a-device-name-on-a-line-of-its-own' '     100    0   100    0%    0   0    -    /odd one'
 	printf '%s\n' "\$_rows" | while IFS='|' read -r _t _mp _noinode; do
 		[ -n "\$_mp" ] || continue
 		if [ "\$_noinode" = noinode ]; then
@@ -277,6 +279,7 @@ if [ -n "\$_inode" ]; then
 	exit 0
 fi
 printf '$FSF_DISK_HEADER\n'
+[ -n "\${DF_ODD:-}" ] && printf '%s\n' '/dev/a-device-name-on-a-line-of-its-own' '     100    0   100    0%    0   0    -    /odd one'
 printf '%s\n' "\$_rows" | while IFS='|' read -r _t _mp _noinode; do
 	[ -n "\$_mp" ] || continue
 	printf '$FSF_DISK_ROW\n' "\$_mp"
@@ -532,8 +535,7 @@ fsf_contract() {
 	assert_contains "invalid XYMONCLIENT_FS_DF_LOCAL_ONLY" "$(cat "$STDERR_LOG")" \
 		"contract: an invalid DF_LOCAL_ONLY warns on stderr"
 
-	# The inode report is filtered exactly like the disk report, and drops the
-	# filesystems that cannot run out of inodes while keeping their disk rows.
+	# The inode report is filtered exactly like the disk report.
 	_out=$(fsf_report)
 	_df=$(fsf_section "$_out" df); _in=$(fsf_section "$_out" inode)
 	assert_contains "$FSF_LOCAL_MP" "$_in" \
@@ -542,10 +544,21 @@ fsf_contract() {
 		assert_not_contains "$FSF_PSEUDO_MP" "$_in" \
 			"contract: the inode report applies the same exclusions as [df]"
 	fi
-	assert_not_contains "$FSF_NOINODE_MP" "$_in" \
-		"contract: a filesystem with no inode limit is dropped from [inode]"
 	assert_contains "$FSF_NOINODE_MP" "$_df" \
-		"contract: ... while its disk row, which is a real percentage, stays"
+		"contract: a filesystem with no inode limit is in the disk report"
+
+	# Both reports are df's own output (#1066): blanks, a row on two lines, a
+	# name with a blank, a row without inode counts. The stub is run again with
+	# the arguments the client gave it, for what df printed. Only AIX takes rows
+	# out, since its df cannot be asked to: those of the excluded mounts.
+	_out=$(fsf_report DF_ODD=1)
+	assert_contains "/odd one" "$_out" "contract: the stub printed no odd rows, so nothing is compared"
+	# shellcheck disable=SC2046 # the arguments are words here
+	assert_equal "$(cd "$TMP" && DF_ODD=1 "$STUB/df" $(tail -n 1 "$DF_LOG") | grep -Ev " ($FSF_PSEUDO_MP|/pseudo/.*)\$")" \
+		"$(fsf_section "$_out" df)" "contract: [df] is not what df printed"
+	# shellcheck disable=SC2046
+	assert_equal "$(cd "$TMP" && DF_ODD=1 "$STUB/df" $(tail -n 1 "$INODE_LOG"))" \
+		"$(fsf_section "$_out" inode)" "contract: [inode] is not what df printed"
 	if [ "${FSF_INODE_FILTERED:-yes}" = yes ]; then
 		_out=$(fsf_report "XYMONCLIENT_FS_EXCLUDE_TYPES=$FSF_EXTRA_TYPE")
 		assert_not_contains "$FSF_EXTRA_MP" "$(fsf_section "$_out" inode)" \

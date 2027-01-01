@@ -31,7 +31,7 @@
 #     empty line before an indented line of figures, a word standing before
 #     an indented header, and an indented row whose device name starts with a
 #     digit;
-#   - and nothing is joined for another client: the same wrapped row from a
+#   - and nothing is joined for Solaris, whose client never did: a wrapped row from a
 #     Solaris host is read as it was;
 #   - a [ps] headed "COMMAND" is searched: a PROC rule finds its process, at
 #     the column the heading starts at;
@@ -232,7 +232,7 @@ grep -qE '^10\.0\.0\.2:/exp .* /nfs2$' <<<"$s" \
 # --- another client's report is read as it was --------------------------------
 s=$(status sun.test disk)
 grep -qx 'rpool/export/home/a-very-long-dataset-name' <<<"$s" \
-	|| fail "a wrapped row from a Solaris client was joined: only the Linux handler does that ($s)"
+	|| fail "a wrapped row from a Solaris client was joined: that client never did it, and its reports are read as they were ($s)"
 
 # --- a word before an indented header is not joined to it ---------------------
 s=$(status first.test disk)

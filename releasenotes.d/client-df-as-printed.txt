@@ -1,0 +1,18 @@
+clients -- df is sent as it prints; upgrade the servers first
+-------------------------------------------------------------
+
+The Linux, BSD, macOS, AIX and HP-UX clients no longer rework the output of df
+for the disk and inode reports: the server joins a row that df split after a
+long device name, leaves filesystems that keep no count of inodes out of the
+inode status, and writes the blanks in macOS volume names as "_". The names,
+figures and graphs do not change, and a client that has not been upgraded is
+read as before. One name can change: on a Linux host whose df calls the root
+device "rootfs", the disk status says so too, where the client put the device
+that /dev/root leads to. And on macOS the first filesystem of the inode status
+gets its whole name, "/Volumes/My_Disk" where it was "/Volumes/My".
+
+Upgrade the servers first. An older server that gets the report of an upgraded
+client does not check a filesystem whose row is on two lines (AIX, HP-UX) or
+whose device name has blanks (macOS shares), cuts a macOS volume name at its
+first blank in the graphs, and can turn the inode status red for a filesystem
+without inodes (OpenBSD).

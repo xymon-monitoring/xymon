@@ -24,7 +24,6 @@ set -euo pipefail
 . "$(dirname "$0")/fs-filter-common.sh"
 
 fsf_setup darwin XYMONCLIENT_DARWIN
-command -v column >/dev/null 2>&1 || skip "column(1) not available"
 
 FSF_SHELL=bash
 
@@ -55,7 +54,7 @@ FSF_STUB_PARSE='for a in "$@"; do
 	esac
 done'
 
-FSF_ARGV_PLAIN="-P -H $FSF_LOCAL_MP"
+FSF_ARGV_PLAIN="-P -k $FSF_LOCAL_MP"
 FSF_ARGV_EXCLUDE_PSEUDO=''	# no type filter in df: see fsf_selfcheck
 
 # --- fixtures ----------------------------------------------------------------
@@ -126,19 +125,16 @@ disk_args=$(printf ' %s ' "$(tr '\n' ' ' < "$DF_LOG")")
 assert_contains " / " "$disk_args" "INCLUDE_TYPES=read-only surfaces the sealed root"
 
 # The inode report queries every kept filesystem in inode mode -- never disk
-# mode. The loop body once used "df -P -H" for the second filesystem onwards,
+# mode. The client once ran a df per filesystem, the second onwards in disk mode,
 # which mislabelled disk data as inode data.
 out=$(fsf_report)
 inode_args=$(printf ' %s ' "$(tr '\n' ' ' < "$INODE_LOG")")
 assert_contains " -i " "$inode_args" "the inode report uses df -i"
-assert_not_contains " -H " "$inode_args" \
-	"the inode report must not use df -H: that mislabels disk data as inode data"
+assert_not_contains " -k " "$inode_args" \
+	"the inode report must not use df -k: that mislabels disk data as inode data"
 assert_not_contains "$FSF_NOINODE_MP" "$inode_args" \
 	"apfs volumes are never queried for inodes (container-derived ifree)"
-# Counted, not just inspected: the bad loop sent the 2nd filesystem onwards to
-# "df -P -H", which lands in the disk log and leaves nothing wrong to see here.
-assert_equal 2 "$(grep -c . "$INODE_LOG")" \
-	"every inode-capable filesystem is queried in inode mode, not just the first"
+assert_equal 1 "$(grep -c . "$INODE_LOG")" "one df -i for all of them, whose output is sent as it is"
 assert_contains "$FSF_EXTRA_MP" "$(fsf_section "$out" inode)" \
 	"and the second one's row reaches the inode report"
 

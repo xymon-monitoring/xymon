@@ -35,7 +35,7 @@
 #   - a df that could not read one mount point still reports the others, and
 #     that exception does not reach the remote set;
 #   - a df that does not answer is the only one left behind for its report;
-#   - without readlink -m, a "rootfs" row keeps its name and its columns;
+#   - a "rootfs" row keeps its name and its columns;
 #   - [ps] is BusyBox's own listing, not cut at 132 columns, with the command
 #     column headed "CMD" where "COMMAND" started;
 #   - [netstat] is empty and says nothing on stderr;
@@ -207,7 +207,7 @@ assert_not_contains "collection failed" "$df" \
 assert_equal 1 "$(grep -c ' /data$' <<<"$df")" \
 	"a mount point df answered for twice, with figures read at two moments, is reported twice"
 assert_equal "rootfs 1000 400 600 40% /" "$(grep ' /$' <<<"$df")" \
-	"without readlink -m the rootfs row lost its name or its columns"
+	"the rootfs row lost its name or its columns"
 assert_not_contains "unrecognized option" "$err" \
 	"what df said about the options it refused is in the client's log"
 named=$(grep -E '^-P /' "$DF_LOG" || true)
@@ -251,15 +251,15 @@ assert_equal "" "$(section inode)" \
 # ---- [inode] from a df that has -i, under the header the server reads -------
 run_block BB_INODES=yes
 inode=$(section inode)
-assert_equal "Filesystem Inodes Used Available Capacity Mounted on" "$(sed -n 1p <<<"$inode")" \
-	"[inode] is not headed as BusyBox df -i heads it; the server maps the names (#1059)"
+assert_equal "Filesystem              Inodes      Used Available Capacity Mounted on" "$(sed -n 1p <<<"$inode")" \
+	"the header of [inode] is not the one BusyBox df -i printed; the server maps the names (#1059)"
 assert_contains "/dev/other 5000 50 4950 1% /tmp" "$inode" \
 	"the inode rows of a df that has -i did not arrive"
 assert_contains "/dev/other 5000 50 4950 1% /mnt/usb disk" "$inode" \
 	"a mount point with a space did not reach df -i as one operand"
 assert_not_contains "/rom" "$inode" "an excluded type was named to df -i"
-assert_equal "" "$(grep ' /data$' <<<"$inode" || true)" \
-	"a filesystem that counts no inodes is in the inode report, at 0%"
+assert_contains "/dev/sdb1 0 0 0 0% /data" "$inode" \
+	"a filesystem that counts no inodes is left out by the client: the server does that"
 assert_equal "" "$err" \
 	"a df -i that answered for every mount point is said to have left some out, or said something else: $err"
 assert_equal 1 "$(grep -c 'Mounted on' <<<"$inode")" \
