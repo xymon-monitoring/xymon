@@ -916,6 +916,33 @@ void unix_disk_report(char *hostname, char *clientclass, enum ostype_t os,
 	freestrbuffer(dfstr_filtered);
 }
 
+/*
+ * Whether a row of df -i is of a filesystem that keeps no count of inodes, and
+ * so cannot run out of them: "-" for the part used (devfs and msdosfs on
+ * FreeBSD, btrfs on Linux, /proc on AIX), or not one inode used, where the
+ * root directory alone is one (kernfs on NetBSD, vfat with BusyBox). The
+ * clients' marker of a mount that does not answer has 100% there, and "-" used.
+ */
+static int counts_no_inodes(char *row, int usedcol, int capacol)
+{
+	char *p, *v;
+	int result = 0;
+
+	p = strdup(row);
+	if (capacol != -1) {
+		v = getcolumn(p, capacol);
+		result = (v && (strcmp(v, "-") == 0));
+	}
+	if (!result && (usedcol != -1)) {
+		strcpy(p, row);
+		v = getcolumn(p, usedcol);
+		result = (v && (strcmp(v, "-") != 0) && (atol(v) <= 0));
+	}
+	xfree(p);
+
+	return result;
+}
+
 void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 		      void *hinfo, char *fromline, char *timestr,
 		      char *freehdr, char *usedhdr, char *capahdr, char *mnthdr, char *dfstr)
@@ -926,6 +953,7 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 	int usedcol = -1;
 	int capacol = -1;
 	int mntcol  = -1;
+	int counted = 0, uncounted = 0;
 	char *p, *bol, *nl;
 	char msgline[4096];
 	strbuffer_t *monmsg, *dfstr_filtered;
@@ -973,10 +1001,15 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 			long levelpct = -1, levelabs = -1, warnlevel, paniclevel;
 
 			p = strdup(bol);
-			fsname = getcolumn(p, mntcol); 
+			fsname = getcolumn(p, mntcol);
+			if (fsname && counts_no_inodes(bol, usedcol, capacol)) {
+				fsname = NULL;
+				uncounted++;
+			}
 			if (fsname) {
 				char numtxt[64];
 
+				counted++;
 				add_inode_count(fsname);
 				get_inode_thresholds(hinfo, clientclass, fsname, 
 						    &warnlevel, &paniclevel, 
@@ -1109,10 +1142,10 @@ void unix_inode_report(char *hostname, char *clientclass, enum ostype_t os,
 	/* The rows were written a blank apart; the status shows them as a table */
 	align_df_report(dfstr_filtered);
 
-	if ((capacol == -1) && (mntcol == -1)) {
-		if (strlen(dfstr) == 0) {
+	if (((capacol == -1) && (mntcol == -1)) || (uncounted && !counted)) {
+		if ((strlen(dfstr) == 0) || uncounted) {
 			/*
-			 * Empty inode report: no filesystem of the host counts inodes
+			 * Empty inode report, or no row left in it: no filesystem of the host counts inodes
 			 * (all ZFS, all APFS), or the client's XYMONCLIENT_FS_* settings
 			 * leave every one out. That is nothing to check, as for the disk
 			 * report above, not a check that passed. An INODE rule that
@@ -2096,6 +2129,72 @@ void unix_ports_report(char *hostname, char *clientclass, enum ostype_t os,
 	clearstrbuffer(countdata);
 }
 
+
+/*
+ * df without -P wraps a row whose device name is wider than its column: the
+ * name alone on one line, the figures on the next, which then starts with a
+ * blank. BusyBox df does, and GNU df did. The reports are read a line at a
+ * time and a column at a time, so neither half had a mount-point column and
+ * the filesystem was left out, unchecked and unsaid. The shipped clients join
+ * such rows or ask for -P; one that sends df's output as it is does neither.
+ *
+ * Returns a copy with each such pair on one line, for the caller to free.
+ * Only that shape is joined: a one-word line followed by a line that starts
+ * with a blank and then with a figure, digits alone or the "-" df writes for
+ * one it does not have. A line that goes on with anything else is a row of
+ * its own, or the header, whatever stands above it; so a row wrapped by
+ * "df -T", whose second line starts with the type, is not joined, nor one
+ * by "df -h", whose figures carry a unit.
+ *
+ * Here and not in unix_disk_report(): called by the handlers of the systems
+ * whose clients do this, and the other handlers' reports are read as they were.
+ */
+static char *df_unwrap(char *dfstr)
+{
+	char *result, *out, *bol, *nl;
+
+	if (!dfstr) return NULL;
+
+	result = out = (char *)malloc(strlen(dfstr) + 1);
+	bol = dfstr;
+	while (*bol) {
+		size_t len;
+
+		nl = strchr(bol, '\n');
+		len = (nl ? (size_t)(nl - bol) : strlen(bol));
+		memcpy(out, bol, len); out += len;
+		if (!nl) break;
+
+		if ((len > 0) && (strcspn(bol, " \t\n") == len) &&
+		    ((*(nl+1) == ' ') || (*(nl+1) == '\t'))) {
+			char *next = nl + 1 + strspn(nl+1, " \t");
+			size_t toklen = strcspn(next, " \t\r\n");
+
+			if ((toklen > 0) &&
+			    ((strspn(next, "0123456789") == toklen) || ((toklen == 1) && (*next == '-')))) {
+				/*
+				 * The rest of that line goes with it, whatever it is:
+				 * looked at again, a line of one figure would be taken
+				 * for a name, and joined to the line after it.
+				 */
+				*out++ = ' ';
+				nl = strchr(next, '\n');
+				len = (nl ? (size_t)(nl - next) : strlen(next));
+				memcpy(out, next, len); out += len;
+				if (!nl) break;
+				*out++ = '\n';
+				bol = nl + 1;
+				continue;
+			}
+		}
+
+		*out++ = '\n';
+		bol = nl + 1;
+	}
+	*out = '\0';
+
+	return result;
+}
 
 #include "client/linux.c"
 #include "client/freebsd.c"
