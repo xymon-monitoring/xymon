@@ -910,9 +910,13 @@ int main(int argc, char *argv[])
 		dbgprintf("\n");
 		dbgprintf("Starting tasklist scan\n");
 		crongettime();
+		/* A task that was never started (laststart is 0) is due at once, whatever
+		   its INTERVAL. "now" is gettimer(), which on a monotonic clock counts from
+		   boot: measured from 0, a task with INTERVAL 5m waited until the machine
+		   had been up five minutes, and one with INTERVAL 1d a day. */
 		for (twalk = taskhead; (twalk); twalk = twalk->next) {
 			if ( (twalk->pid == 0) && !twalk->disabled && 
-			       ( ((twalk->interval >= 0) && (now >= (twalk->laststart + twalk->interval))) || /* xymon interval condition */
+			       ( ((twalk->interval >= 0) && ((twalk->laststart == 0) || (now >= (twalk->laststart + twalk->interval)))) || /* xymon interval condition */
 			         (twalk->crondate && (twalk->cronmin != thisminute) && cronmatch(twalk->crondate) ) /* cron date, has not had run attempt this minute */
 			       ) 
 			   ) {
