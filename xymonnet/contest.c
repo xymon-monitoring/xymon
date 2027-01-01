@@ -1297,24 +1297,52 @@ static void tcptest_setnext(void *a, void *newval)
 /*
  * Does this line end the reply?
  *
- * "until" is a literal, written "250 " for SMTP: the space separates the last
+ * "ending" is a literal, written "250 " for SMTP: the space separates the last
  * line from a "250-" continuation. But RFC 5321 4.2 puts that space before
  * the TEXT, and a server with nothing to add sends "250" alone -- so a
  * terminator ending in a space also matches at end of line. "250-" still
  * does not, which is the distinction the space was carrying.
  */
-static int until_matches(unsigned char *line, int linelen, unsigned char *until, int untillen)
+static int ending_matches(unsigned char *line, int linelen, unsigned char *ending, int endinglen)
 {
-	if ((linelen >= untillen) && (memcmp(line, until, untillen) == 0)) return 1;
+	if ((linelen >= endinglen) && (memcmp(line, ending, endinglen) == 0)) return 1;
 
-	if ((untillen > 1) && (until[untillen-1] == ' ') && (linelen >= (untillen-1)) &&
-	    (memcmp(line, until, untillen-1) == 0)) {
-		unsigned char next = (linelen > (untillen-1)) ? line[untillen-1] : '\n';
+	if ((endinglen > 1) && (ending[endinglen-1] == ' ') && (linelen >= (endinglen-1)) &&
+	    (memcmp(line, ending, endinglen-1) == 0)) {
+		unsigned char next = (linelen > (endinglen-1)) ? line[endinglen-1] : '\n';
 
 		return ((next == '\r') || (next == '\n'));
 	}
 
 	return 0;
+}
+
+/*
+ * Undo the dot-stuffing of a block that "ending dot" has just read, in the
+ * banner, which is what the status shows: a line of text starting with a dot
+ * was sent with a second one in front (RFC 1939 3, RFC 3977 3.1.1).
+ *
+ * The block is the first LEN bytes of stepbuf, not consumed yet, and stepbuf
+ * is the tail of the banner. That is checked rather than assumed: a banner
+ * that could not grow has dropped a read, and is left as it is.
+ */
+static void unstuff_banner(tcptest_t *item, int len)
+{
+	unsigned char *start, *in, *out, *end;
+
+	if (!item->banner || (item->bannerbytes < item->stepbuflen)) return;
+	start = item->banner + item->bannerbytes - item->stepbuflen;
+	if (memcmp(start, item->stepbuf, item->stepbuflen) != 0) return;
+
+	end = item->banner + item->bannerbytes;
+	for (in = out = start; (in < end); in++) {
+		/* The first line is the status line, which is not stuffed. */
+		if ((in > start) && (in < (start + len)) && (in[-1] == '\n') &&
+		    (in[0] == '.') && ((in + 1) < end) && (in[1] == '.')) continue;
+		*out++ = *in;
+	}
+	*out = '\0';
+	item->bannerbytes = out - item->banner;
 }
 
 /*
@@ -1910,7 +1938,7 @@ restartselect:
 								 *
 								 * Failing rather than discarding: unread bytes also mean the
 								 * previous reply was not fully consumed, which is what a missing
-								 * "until" looks like. Dropping them quietly would hide the config
+								 * "ending" looks like. Dropping them quietly would hide the config
 								 * error the terminator exists for.
 								 */
 								item->dialogfail = 1;
@@ -2196,6 +2224,11 @@ restartselect:
 							}
 						}
 
+						/* Before the steps: "ending dot" edits the banner. */
+						if ((res > 0) && item->datacallback) {
+							datadone = item->datacallback(msgbuf, res, item->priv);
+						}
+
 						if (item->svcinfo->flags & TCP_DIALOGUE) {
 							/*
 							 * An EXPECT step is matched against what THIS read
@@ -2300,7 +2333,7 @@ restartselect:
 									if (memcmp(item->stepbuf, st->text, st->len) == 0) {
 										int cut = st->len, ready = 1;
 
-										if (st->until) {
+										if (st->ending) {
 											/*
 											 * Multi-line: consume complete lines
 											 * until one starts with the terminator.
@@ -2318,9 +2351,9 @@ restartselect:
 												while ((eol < item->stepbuflen) &&
 												       (item->stepbuf[eol] != '\n')) eol++;
 												if (eol >= item->stepbuflen) break;
-												if (until_matches(item->stepbuf + pos,
+												if (ending_matches(item->stepbuf + pos,
 														  item->stepbuflen - pos,
-														  st->until, st->untillen)) {
+														  st->ending, st->endinglen)) {
 													cut = eol + 1;
 													ready = 1;
 													break;
@@ -2351,13 +2384,14 @@ restartselect:
 										}
 
 										if (ready) {
+											if (st->dotblock) unstuff_banner(item, cut);
 											memmove(item->stepbuf, item->stepbuf + cut,
 												item->stepbuflen - cut);
 											item->stepbuflen -= cut;
 											st = st->next;
 											item->curstep = (void *)st;
 										}
-										else break;	/* waiting on "until" -- nothing was consumed */
+										else break;	/* waiting on "ending" -- nothing was consumed */
 									}
 									else {
 										item->dialogfail = 1;
@@ -2392,10 +2426,6 @@ restartselect:
 									     ((st->type == STEP_EXPECT) ||
 									      (st->type == STEP_STARTIAC)));
 							if (st) wantmoredata = 1;
-						}
-
-						if ((res > 0) && item->datacallback) {
-							datadone = item->datacallback(msgbuf, res, item->priv);
 						}
 
 						if ((res > 0) && item->telnetnegotiate && item->banner) {
@@ -2551,7 +2581,7 @@ char *tcp_dialogue_failure(tcptest_t *test)
 		}
 		snprintf(buf, sizeof(buf),
 			 "unread reply still buffered at step %d - the step before it did "
-			 "not consume its answer (missing \"until\"?)", idx2);
+			 "not consume its answer (missing \"ending\"?)", idx2);
 		return buf;
 	}
 

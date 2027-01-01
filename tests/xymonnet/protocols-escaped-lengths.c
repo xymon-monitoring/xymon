@@ -2,7 +2,7 @@
 /*
  * tests/xymonnet/protocols-escaped-lengths.c
  *
- * Read every send, expect and until the parser produced, by the LENGTH the
+ * Read every send, expect and ending the parser produced, by the LENGTH the
  * parser recorded for it. Built with ASan, so a buffer shorter than its own
  * recorded length is a heap-buffer-overflow here rather than a corrupted
  * write on someone's socket.
@@ -49,7 +49,7 @@ int main(int argc, char **argv)
 
 		for (st = svc->steps; (st); st = st->next) {
 			sink += consume(st->text, st->len);
-			sink += consume(st->until, st->untillen);
+			sink += consume(st->ending, st->endinglen);
 		}
 		printf("%s: ok\n", argv[i]);
 	}

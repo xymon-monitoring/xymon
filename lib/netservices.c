@@ -134,7 +134,7 @@ static void free_svcsteps(svcinfo_t *rec)
 		svcstep_t *next = st->next;
 
 		if (st->text)  xfree(st->text);
-		if (st->until) xfree(st->until);
+		if (st->ending) xfree(st->ending);
 		xfree(st);
 		st = next;
 	}
@@ -442,30 +442,80 @@ char *init_tcp_services(void)
 		}
 		else if (strncmp(l, "expect ", 7) == 0) {
 			if (first) {
-				unsigned char *txt = NULL, *untiltxt = NULL;
-				int txtlen = 0, untillen = 0;
-				char *rest;
+				unsigned char *txt = NULL, *endtxt = NULL;
+				int txtlen = 0, endinglen = 0, iscode = 0, dotblock = 0;
+				char *arg, *rest;
 				svcstep_t *st;
 
-				getescapestring(skipwhitespace(l+6), &txt, &txtlen);
+				/*
+				 * "code" is a keyword only in front of a quoted string: an
+				 * unquoted word has always been taken as the text itself, so
+				 * 'expect code' still matches a reply starting with "code".
+				 */
+				arg = skipwhitespace(l+6);
+				if ((strncmp(arg, "code", 4) == 0) && isspace((int)arg[4]) &&
+				    (*skipwhitespace(arg+4) == '"')) {
+					iscode = 1;
+					arg = skipwhitespace(arg+4);
+				}
+
+				getescapestring(arg, &txt, &txtlen);
 
 				/*
-				 * "until" says where the reply ENDS. Without it an expect
+				 * "ending" says where the reply ENDS. Without it an expect
 				 * takes a single line, which is wrong for every protocol that
 				 * answers with several: SMTP and FTP continue with "250-" and
-				 * finish with "250 ", NNTP ends a block with ".", IMAP ends
-				 * with the command tag. Naming the terminator covers all three
-				 * without teaching the parser any of them.
+				 * finish with "250 ", IMAP ends with the command tag. Naming
+				 * the terminator covers them without teaching the parser any.
+				 *
+				 * "ending dot" is the block of POP3 and NNTP. A quoted "."
+				 * would cut it short: a line of text starting with a dot is
+				 * sent with a second one in front, and that is a prefix match
+				 * too.
 				 */
-				rest = skipwhitespace(after_quoted(skipwhitespace(l+6)));
-				if (strncmp(rest, "until ", 6) == 0)
-					getescapestring(skipwhitespace(rest + 5), &untiltxt, &untillen);
+				rest = skipwhitespace(after_quoted(arg));
+				if (iscode) {
+					/*
+					 * The reply of SMTP and FTP, where the terminator follows
+					 * from the code: "250-" goes on, "250 " ends. So it is
+					 * derived here, and the driver sees an ordinary "ending".
+					 */
+					if ((txtlen == 3) && (strspn((char *)txt, "0123456789") == 3) && !*rest) {
+						endtxt = dup_bytes((unsigned char *)"nnn ", 4);
+						if (endtxt) {
+							memcpy(endtxt, txt, 3);
+							endinglen = 4;
+						}
+						else {
+							errprintf("Service %s: out of memory reading protocols.cfg\n",
+								  first->rec->svcname);
+						}
+					}
+					else {
+						errprintf("Service %s: expect code takes three digits in quotes and nothing after them, not: %s\n",
+							  first->rec->svcname, arg);
+					}
+					if (!endtxt) {
+						first->rec->flags |= TCP_DIALOGUE_BROKEN;
+						for (walk = first->next; (walk); walk = walk->next)
+							walk->rec->flags |= TCP_DIALOGUE_BROKEN;
+					}
+				}
+				else if ((strncmp(rest, "ending ", 7) == 0) &&
+				    (strcmp(skipwhitespace(rest + 6), "dot") == 0)) {
+					dotblock = 1;
+					getescapestring("\".\\r\\n\"", &endtxt, &endinglen);
+				}
+				else if ((strncmp(rest, "ending ", 7) == 0) &&
+				    (*skipwhitespace(rest + 6) == '"') &&
+				    !*skipwhitespace(after_quoted(skipwhitespace(rest + 6))))
+					getescapestring(skipwhitespace(rest + 6), &endtxt, &endinglen);
 				else if (*rest) {
 					/*
-					 * "untill" would drop the terminator in silence, leaving
+					 * "endign" would drop the terminator in silence, leaving
 					 * the expect to take one line out of a multi-line reply.
 					 */
-					errprintf("Service %s: expect takes only 'until', not: %s\n",
+					errprintf("Service %s: expect takes only 'ending' and a quoted string or dot, not: %s\n",
 						  first->rec->svcname, rest);
 					first->rec->flags |= TCP_DIALOGUE_BROKEN;
 					for (walk = first->next; (walk); walk = walk->next)
@@ -482,13 +532,14 @@ char *init_tcp_services(void)
 						  first->rec->svcname);
 					first->rec->flags |= TCP_DIALOGUE_BROKEN;
 				}
-				else if (untiltxt) {
-					st->until = dup_bytes(untiltxt, untillen);
-					st->untillen = untillen;
-					if (!st->until) {
+				else if (endtxt) {
+					st->ending = dup_bytes(endtxt, endinglen);
+					st->endinglen = endinglen;
+					st->dotblock = dotblock;
+					if (!st->ending) {
 						errprintf("Service %s: out of memory reading protocols.cfg\n",
 							  first->rec->svcname);
-						st->untillen = 0;
+						st->endinglen = 0;
 						first->rec->flags |= TCP_DIALOGUE_BROKEN;
 					}
 				}
@@ -509,18 +560,19 @@ char *init_tcp_services(void)
 							  walk->rec->svcname);
 						walk->rec->flags |= TCP_DIALOGUE_BROKEN;
 					}
-					else if (untiltxt) {
-						st->until = dup_bytes(untiltxt, untillen);
-						st->untillen = untillen;
-						if (!st->until) {
+					else if (endtxt) {
+						st->ending = dup_bytes(endtxt, endinglen);
+						st->endinglen = endinglen;
+						st->dotblock = dotblock;
+						if (!st->ending) {
 							errprintf("Service %s: out of memory reading protocols.cfg\n",
 								  walk->rec->svcname);
-							st->untillen = 0;
+							st->endinglen = 0;
 							walk->rec->flags |= TCP_DIALOGUE_BROKEN;
 						}
 					}
 				}
-				if (untiltxt) xfree(untiltxt);
+				if (endtxt) xfree(endtxt);
 				/* As above: only the first expect keeps its buffer. */
 				if (first->rec->exptext != txt) xfree(txt);
 			}

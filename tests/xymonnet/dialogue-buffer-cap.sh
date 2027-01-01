@@ -57,12 +57,12 @@ register_cleanup "stop_process $(tr '\n' ' ' < "$work/pids")"
 
 cat > "$work/home/etc/protocols.cfg" <<CFG
 [toobig]
-   expect "250" until "250 "
+   expect "250" ending "250 "
    send "quit\r\n"
    port $pover
 
 [bigreply]
-   expect "250" until "250 "
+   expect "250" ending "250 "
    send "quit\r\n"
    port $punder
 CFG

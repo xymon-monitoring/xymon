@@ -5,7 +5,7 @@
 # An expect consumes one line. EHLO answers with several, so without a way
 # to say where the reply ENDS the remaining lines stay in the buffer and
 # the next expect compares against "250-PIPELINING" and fails. Both
-# services here are identical apart from the "until" clause, so the test
+# services here are identical apart from the "ending" clause, so the test
 # carries its own control: if the second one starts passing, the
 # terminator has stopped doing anything and this test is no longer
 # checking what it claims to.
@@ -54,7 +54,7 @@ cat > "$work/home/etc/protocols.cfg" <<CFG
 [mlok]
    expect "220"
    send "ehlo xymonnet\r\n"
-   expect "250" until "250 "
+   expect "250" ending "250 "
    send "quit\r\n"
    expect "221"
    options banner
@@ -75,7 +75,7 @@ XYMONHOME="$work/home" "$XYMONNET" --no-update --noping --checkresponse \
 	--dns=ip --timeout=15 >"$work/out.txt" 2>&1 || :
 
 grep -q 'Service mlok on with is OK' "$work/out.txt" || fail \
-	'expect ... until "250 " did not consume the multi-line reply:
+	'expect ... ending "250 " did not consume the multi-line reply:
 '"$(cat "$work/out.txt")"
 
 grep -q 'Service mlbad on without is OK' "$work/out.txt" && fail \
@@ -89,7 +89,7 @@ grep -q 'got quit' "$work/o1" || fail \
 
 # --- a final line that is the bare code, with no text after it ---------------
 #
-# "until" names the terminator as a literal, and "250 " carries a trailing
+# "ending" names the terminator as a literal, and "250 " carries a trailing
 # space because a continuation is "250-" and the last line is "250 text". A
 # server with nothing to add sends "250" and stops: RFC 5321 4.2 puts the
 # space before TEXT, and there is no text. The literal then never matches,
@@ -102,7 +102,7 @@ i=0; while [ "$i" -lt 50 ]; do [ -s "$work/bare.port" ] && break; sleep 0.1; i=$
 bport=$(cat "$work/bare.port")
 [ -n "$bport" ] || skip "the bare-code peer never named a port"
 
-printf '[bare]\n   expect "250" until "250 "\n   options banner\n   port %s\n' \
+printf '[bare]\n   expect "250" ending "250 "\n   options banner\n   port %s\n' \
 	"$bport" > "$work/home/etc/protocols.cfg"
 printf '127.0.0.1\tbarehost\t# bare\n' > "$work/home/etc/hosts.cfg"
 
@@ -118,10 +118,10 @@ ${belapsed}s. \"250-first\" then \"250\" is a complete multi-line reply --
 the second line ends it, and it carries no text for the space to precede:
 $(grep -i barehost <<<"$bout" | sed -n '1,3p')"
 
-# --- "until" applies to a command-first entry too ---------------------------
+# --- "ending" applies to a command-first entry too --------------------------
 #
 # Whether an entry is driven as a conversation is decided by its shape, and
-# "until" was not part of that decision: an entry that sends first and has one
+# "ending" was not part of that decision: an entry that sends first and has one
 # expect looked like the classic single-shot pair, took the legacy path, and
 # the terminator was silently ignored. The old prefix match is then satisfied
 # by the FIRST line of a multi-line reply, so a server whose reply ends in a
@@ -134,7 +134,7 @@ i=0; while [ "$i" -lt 50 ]; do [ -s "$work/cf.port" ] && break; sleep 0.1; i=$((
 cfport=$(cat "$work/cf.port")
 [ -n "$cfport" ] || skip "the command-first peer never named a port"
 
-printf '[cmdfirst]\n   send "probe\\r\\n"\n   expect "250" until "250 "\n   port %s\n' \
+printf '[cmdfirst]\n   send "probe\\r\\n"\n   expect "250" ending "250 "\n   port %s\n' \
 	"$cfport" > "$work/home/etc/protocols.cfg"
 printf '127.0.0.1\tcfhost\t# cmdfirst\n' > "$work/home/etc/hosts.cfg"
 
@@ -145,7 +145,7 @@ cfcolour=$(first_line "$(grep -oE 'cfhost\.cmdfirst (green|yellow|red|clear)' <<
 [ "$cfcolour" != "green" ] || fail \
 	"a reply ending in \"500 broken\" reported the service UP. The entry sends
 before it expects, so it was classified as the old single-shot pair and the
-\"until\" was dropped -- leaving a prefix match that the first line of the
+\"ending\" was dropped -- leaving a prefix match that the first line of the
 reply satisfies:
 $(grep -i cmdfirst <<<"$cfout" | sed -n '1,3p')"
 

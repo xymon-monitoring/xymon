@@ -1,0 +1,35 @@
+# nntp-article  news.gmane.io (49.12.148.96) port 119  mode=plain
+# recorded 2026-12-25T17:17:06.532594Z
+S: 200 news.gmane.io InterNetNews NNRP server INN 2.7.3 ready (posting ok)
+C: group gmane.comp.printing.groff.bugs
+S: 211 15974 1 16122 gmane.comp.printing.groff.bugs
+C: body 16043
+S: 222 16043 <20261213-174357.sv93119.452559@savannah.gnu.org> body
+S: --8323329-424238335-1797205441=:3719573
+S: Content-Type: TEXT/plain; CHARSET=utf-8
+S: Content-Transfer-Encoding: QUOTED-PRINTABLE
+S: Content-Disposition: inline
+S:
+S: Update of bug #69009 (group groff):=0A=0A                Severity:         =
+S:      3 - Normal =3D> 1 - Wish=0A=0A=0A    _________________________________=
+S: ______________________=0A=0AReply to this item at:=0A=0A  <https://savannah=
+S: ..gnu.org/bugs/?69009>=0A=0A_______________________________________________=
+S: =0AMessage sent via Savannah=0Ahttps://savannah.gnu.org/=0A
+S: --8323329-424238335-1797205441=:3719573
+S: Content-Type: APPLICATION/pgp-signature; name=signature.asc
+S:
+S: -----BEGIN PGP SIGNATURE-----
+S:
+S: iHUEABYIAB0WIQQk97aszIMMAvLLwm6qLAuaBUf3TgUCax8twQAKCRCqLAuaBUf3
+S: TtVuAQD3eg8BOdMgx02XWwc1SuRuIza5Bd8WnxP6J4NJrQEJjwEA3liySks2Bd1R
+S: 6MyixXvA06Q4KKGl9hLrRBLbO2fDcQw=
+S: =We0A
+S: -----END PGP SIGNATURE-----
+S:
+S: --8323329-424238335-1797205441=:3719573--
+S:
+S:
+S:
+S: .
+C: quit
+S: 205 Bye!

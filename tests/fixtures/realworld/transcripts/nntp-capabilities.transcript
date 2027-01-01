@@ -1,0 +1,19 @@
+# nntp-capabilities  news.gmane.io (49.12.148.96) port 119  mode=plain
+# recorded 2026-12-25T11:53:54.713666Z
+S: 200 news.gmane.io InterNetNews NNRP server INN 2.7.3 ready (posting ok)
+C: capabilities
+S: 101 Capability list:
+S: VERSION 2
+S: IMPLEMENTATION INN 2.7.3
+S: AUTHINFO USER
+S: COMPRESS DEFLATE
+S: HDR
+S: LIST ACTIVE ACTIVE.TIMES COUNTS DISTRIB.PATS DISTRIBUTIONS HEADERS MODERATORS MOTD NEWSGROUPS OVERVIEW.FMT SUBSCRIPTIONS
+S: OVER
+S: POST
+S: READER
+S: STARTTLS
+S: XPAT
+S: .
+C: quit
+S: 205 Bye!

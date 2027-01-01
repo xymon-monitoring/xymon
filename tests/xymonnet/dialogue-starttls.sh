@@ -79,7 +79,7 @@ register_cleanup "stop_process $(tr '\n' ' ' < "$work/pids")"
 [ -n "$pgood" ] && [ -n "$pbad" ] || skip "a peer never named its port"
 
 entry() {	# name port
-	printf '[%s]\n   expect "220" until "220 "\n   send "ehlo xymonnet\\r\\n"\n   expect "250" until "250 "\n   send "starttls\\r\\n"\n   expect "220"\n   start tls\n   send "ehlo xymonnet\\r\\n"\n   expect "250"\n   options banner\n   port %s\n\n' "$1" "$2"
+	printf '[%s]\n   expect "220" ending "220 "\n   send "ehlo xymonnet\\r\\n"\n   expect "250" ending "250 "\n   send "starttls\\r\\n"\n   expect "220"\n   start tls\n   send "ehlo xymonnet\\r\\n"\n   expect "250"\n   options banner\n   port %s\n\n' "$1" "$2"
 }
 { entry tlsok "$pgood"; entry tlsbad "$pbad"; entry tlsinj "$pinj"; } \
 	> "$work/home/etc/protocols.cfg"
