@@ -51,9 +51,11 @@ files=$(
 # rule was widened while its probe still exercised the narrow form, so the
 # probe kept passing over a gap it was there to expose.
 __rule_patterns=()
+__rule_names=()
 report() {
 	local rule=$1 pattern=$2 why=$3 f scan=
 
+	__rule_names[${#__rule_patterns[@]}]=$rule
 	__rule_patterns[${#__rule_patterns[@]}]=$pattern
 	for f in $files; do
 		# The runner is scanned like everything else -- it has to run on every
@@ -118,8 +120,9 @@ report "bash41-fd" '(^|[^$])\{[A-Za-z_][A-Za-z0-9_]*\}[<>]' \
 	"automatic fd allocation is bash 4.1; use an explicit descriptor (exec 9>...)"
 
 # Tool flags that exist on GNU and not on the BSDs, or mean different things.
-# head -c is not POSIX either: OpenBSD's head has none.
-report "gnu-only" 'sed +-i|grep +[^|]*--include|grep +-[a-zA-Z]*P|stat +-c|readlink +-f|date +-d |head +-c' \
+# head -c is not POSIX either: OpenBSD's head has none. seq -f (the format
+# string) is a GNU extension BusyBox's seq rejects; build the value with awk.
+report "gnu-only" 'sed +-i|grep +[^|]*--include|grep +-[a-zA-Z]*P|stat +-c|readlink +-f|date +-d |head +-c|seq +[^|]*-f' \
 	"GNU-only or differently-spelled on BSD/macOS; use a portable form"
 
 # cp -p and cp -a fail on Solaris when the tree is on ZFS and the copy goes to
@@ -564,6 +567,7 @@ probe="$work/probe.sh"
 	printf 'mapfile -t x < /dev/null\n'
 	printf 'sed -i s/a/b/ f\n'
 	printf 'head -c 2 f\n'
+	printf 'seq -f %s 1 3\n' 'h%g'
 	printf 'python3 -c pass\n'
 	printf 'grep -E %s x\n' "'\\bword\\b'"
 	printf 'chmod 500 d\n'
@@ -579,13 +583,26 @@ probe="$work/probe.sh"
 	printf 'rrdtool lastupdate x.rrd\n'
 	printf 'exec {fd}>/dev/null\n'
 	printf 'src=$(find "$ROOT" -name x.c)\n'
+	printf 'cp -p conf conf.bak\n'
+	printf 'sudo make install\n'
 } >"$probe"
-probe_pattern=$(IFS='|'; printf '%s' "${__rule_patterns[*]}")
-hits=$(grep -cE "$probe_pattern" "$probe")
-assert_equal "18" "$hits" "the rule patterns no longer match the constructs they are meant to catch"
+# Every rule's pattern must still catch at least one line of the probe above.
+# Checked per rule against the recorded patterns, so the count is the array's
+# own length: adding a rule needs only its probe line, never a tally kept in
+# step by hand -- which is how an earlier literal count went stale when a rule
+# landed on a different branch.
+vacuous=
+__i=0
+while [ "$__i" -lt "${#__rule_patterns[@]}" ]; do
+	grep -qE "${__rule_patterns[$__i]}" "$probe" || vacuous="$vacuous ${__rule_names[$__i]}"
+	__i=$((__i + 1))
+done
+assert_equal "" "$vacuous" "these rule patterns no longer match the construct they are meant to catch:"
 
 # And not over-eager: the helpers that replace those, and a test that only
-# asks whether the make tree is there, match none of the patterns.
+# asks whether the make tree is there, match none of the patterns. The one
+# OR of every recorded pattern is what a clean line must miss entirely.
+probe_pattern=$(IFS='|'; printf '%s' "${__rule_patterns[*]}")
 fine="$work/fine.sh"
 {
 	printf 'build_xymon_libs "$ROOT" "$work/log" libxymoncomm.a\n'
