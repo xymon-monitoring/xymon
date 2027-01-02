@@ -240,13 +240,12 @@ char    *DowNames[] = {
 	NULL
 };
 
-static char *
-get_number(numptr, low, names, ch)
-	int	*numptr;	/* where does the result go? */
-	int	low;		/* offset applied to result if symbolic enum used */
-	char	*names[];	/* symbolic names, if any, for enums */
-	char	*ch;		/* current character */
-{
+static char *get_number(
+	int	*numptr,	/* where does the result go? */
+	int	low,		/* offset applied to result if symbolic enum used */
+	char	*names[],	/* symbolic names, if any, for enums */
+	char	*ch		/* current character */
+) {
 	char	temp[MAX_TEMPSTR], *pc;
 	int	len, i, all_digits;
 
@@ -295,13 +294,12 @@ get_number(numptr, low, names, ch)
 	return(NULL) ;
 }
 
-static int
-set_element(bits, low, high, number)
-	bitstr_t	*bits; 		/* one bit per flag, default=FALSE */
-	int		low;
-	int		high;
-	int		number;
-{
+static int set_element(
+	bitstr_t	*bits, 		/* one bit per flag, default=FALSE */
+	int		low,
+	int		high,
+	int		number
+) {
 	if (number < low || number > high)
 		return(-1);
 
@@ -310,14 +308,13 @@ set_element(bits, low, high, number)
 }
 
 
-static char *
-get_range(bits, low, high, names, ch, last)
-	bitstr_t	*bits;		/* one bit per flag, default=FALSE */
-	int		low, high;	/* bounds, impl. offset for bitstr */
-	char		*names[];	/* NULL or names of elements */
-	char		*ch;		/* current character being processed */
-	int		last;		/* processing last value  */
-{
+static char *get_range(
+	bitstr_t	*bits,		/* one bit per flag, default=FALSE */
+	int low,	int high,	/* bounds, impl. offset for bitstr */
+	char		*names[],	/* NULL or names of elements */
+	char		*ch,		/* current character being processed */
+	int		last		/* processing last value  */
+) {
 	/* range = number | number "-" number [ "/" number ]
 	 */
 
@@ -405,14 +402,13 @@ get_range(bits, low, high, names, ch, last)
 	return ch;
 }
 
-static char *
-get_list(bits, low, high, names, ch, last)
-	bitstr_t	*bits;		/* one bit per flag, default=FALSE */
-	int		low, high;	/* bounds, impl. offset for bitstr */
-	char		*names[];	/* NULL or *[] of names for these elements */
-	char		*ch;		/* current character being processed */
-	int		last;		/* processing last value */
-{
+static char *get_list(
+	bitstr_t	*bits,		/* one bit per flag, default=FALSE */
+	int low,	int high,	/* bounds, impl. offset for bitstr */
+	char		*names[],	/* NULL or *[] of names for these elements */
+	char		*ch,		/* current character being processed */
+	int		last		/* processing last value */
+) {
 	register int	done;
 
 	/* we know that we point to a non-blank character here;
