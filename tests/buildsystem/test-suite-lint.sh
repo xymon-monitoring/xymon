@@ -81,7 +81,7 @@ report() {
 	# which set -e and pipefail would take for an error.
 	# $scan is a list of paths with no blanks in them, split on purpose.
 	# shellcheck disable=SC2086
-	{ grep -nE "$pattern" $scan /dev/null 2>/dev/null || true; } | \
+	{ grep -nE -e "$pattern" $scan /dev/null 2>/dev/null || true; } | \
 	awk -v rule="$rule" -v why="$why" -v root="$ROOT/" '
 		match($0, /:[0-9]+:/) {
 			path = substr($0, 1, RSTART - 1)
@@ -423,7 +423,7 @@ for f in $files; do check_awk_charclass "$f" "$work/violations"; done
 translated_pattern='(assert_(not_)?contains|grep)[^#]*(CONFLICT|Automatic merge|fatal: |error: |Already up to date|nothing to commit|warning: |undefined reference|No rule to make)'
 check_translated() {
 	local f=$1 out=$2 line n
-	{ grep -nE "$translated_pattern" "$f" 2>/dev/null || true; } | \
+	{ grep -nE -e "$translated_pattern" "$f" 2>/dev/null || true; } | \
 	{ grep -vE '^[0-9]+:[[:space:]]*#' || true; } | \
 	while IFS= read -r line; do
 		case $line in *LC_ALL=C*) continue ;; esac
@@ -581,7 +581,7 @@ probe="$work/probe.sh"
 	printf 'src=$(find "$ROOT" -name x.c)\n'
 } >"$probe"
 probe_pattern=$(IFS='|'; printf '%s' "${__rule_patterns[*]}")
-hits=$(grep -cE "$probe_pattern" "$probe")
+hits=$(grep -cE -e "$probe_pattern" "$probe")
 assert_equal "18" "$hits" "the rule patterns no longer match the constructs they are meant to catch"
 
 # And not over-eager: the helpers that replace those, and a test that only
@@ -595,7 +595,7 @@ fine="$work/fine.sh"
 	printf '"$XYMON_MAKE" -C "$ROOT" install PKGBUILD=1\n'
 	printf 'cfiles=$(tree_find "$ROOT" -type f -name "*.c")\n'
 } >"$fine"
-assert_equal "0" "$(grep -cE "$probe_pattern" "$fine" || true)" \
+assert_equal "0" "$(grep -cE -e "$probe_pattern" "$fine" || true)" \
 	"a rule fires on the helpers that replace what it forbids, or on a test of the make build itself"
 
 # The cleanup-function rule the same way: a function that kills and does not
@@ -671,7 +671,7 @@ grep -E 'a\sb' f
 grep -E '(^|[^[:alnum:]_])word' f
 grep -E 'a[[:space:]]b' f
 EOF
-assert_equal "3" "$(grep -cE "$gnu_regex_pattern" "$gnufile")" \
+assert_equal "3" "$(grep -cE -e "$gnu_regex_pattern" "$gnufile")" \
 	"the GNU-escape rule no longer reports an escape followed by a word, or reports a portable spelling"
 
 # The BRE rule the same way, and with the ERE beside it: a rule that fired on
