@@ -1,0 +1,9 @@
+xymond_client -- nparts levels come only from NPARTS, maxuser from MAXUSER
+--------------------------------------------------------------------------
+
+This concerns VSE hosts that a MAXUSER setting in analysis.cfg applies to, and
+z/OS hosts that an NPARTS setting applies to, such as one under DEFAULT. The
+nparts status (VSE) and the maxuser status (z/OS) took their levels from either
+setting. Each now uses only its own, and is always green without one, so the
+status can change colour. To get alerts, give VSE hosts an NPARTS setting and
+z/OS hosts a MAXUSER setting.
