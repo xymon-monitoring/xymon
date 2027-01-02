@@ -239,7 +239,7 @@ typedef struct c_mq_channel_t {
 	exprlist_t *qmgrname, *chnname, *warnstates, *alertstates;
 } c_mq_channel_t;
 
-typedef enum { C_LOAD, C_UPTIME, C_CLOCK, C_DISK, C_INODE, C_MEM, C_PROC, C_LOG, C_FILE, C_DIR, C_PORT, C_SVC, C_CICS, C_PAGING, C_MEM_GETVIS, C_MEM_VSIZE, C_ASID, C_RRDDS, C_MQ_QUEUE, C_MQ_CHANNEL, C_MIBVAL } ruletype_t;
+typedef enum { C_LOAD, C_UPTIME, C_CLOCK, C_DISK, C_INODE, C_MEM, C_PROC, C_LOG, C_FILE, C_DIR, C_PORT, C_SVC, C_CICS, C_PAGING, C_MEM_GETVIS, C_MEM_VSIZE, C_MEM_ZOS, C_ASID, C_RRDDS, C_MQ_QUEUE, C_MQ_CHANNEL, C_MIBVAL } ruletype_t;
 
 typedef struct c_rule_t {
 	exprlist_t *hostexp;
@@ -959,7 +959,7 @@ int load_client_config(char *configfn)
 				currule->rule.mem.paniclevel = atoi(tok);
 			}
 			else if (strcasecmp(tok, "MEMCSA") == 0) {
-				currule = NEWRULE(C_MEM);
+				currule = NEWRULE(C_MEM_ZOS);
 				currule->rule.zos_mem.zos_memtype = C_MEM_CSA;
 				currule->rule.zos_mem.warnlevel = 90;
 				currule->rule.zos_mem.paniclevel = 95;
@@ -970,7 +970,7 @@ int load_client_config(char *configfn)
 				currule->rule.zos_mem.paniclevel = atoi(tok);
 			}
 			else if (strcasecmp(tok, "MEMECSA") == 0) {
-				currule = NEWRULE(C_MEM);
+				currule = NEWRULE(C_MEM_ZOS);
 				currule->rule.zos_mem.zos_memtype = C_MEM_ECSA;
 				currule->rule.zos_mem.warnlevel = 90;
 				currule->rule.zos_mem.paniclevel = 95;
@@ -981,7 +981,7 @@ int load_client_config(char *configfn)
 				currule->rule.zos_mem.paniclevel = atoi(tok);
 			}
 			else if (strcasecmp(tok, "MEMSQA") == 0) {
-				currule = NEWRULE(C_MEM);
+				currule = NEWRULE(C_MEM_ZOS);
 				currule->rule.zos_mem.zos_memtype = C_MEM_SQA;
 				currule->rule.zos_mem.warnlevel = 90;
 				currule->rule.zos_mem.paniclevel = 95;
@@ -992,7 +992,7 @@ int load_client_config(char *configfn)
 				currule->rule.zos_mem.paniclevel = atoi(tok);
 			}
 			else if (strcasecmp(tok, "MEMESQA") == 0) {
-				currule = NEWRULE(C_MEM);
+				currule = NEWRULE(C_MEM_ZOS);
 				currule->rule.zos_mem.zos_memtype = C_MEM_ESQA;
 				currule->rule.zos_mem.warnlevel = 90;
 				currule->rule.zos_mem.paniclevel = 95;
@@ -1771,6 +1771,16 @@ void dump_client_config(void)
 			printf(" %d %d", rwalk->rule.mem.warnlevel, rwalk->rule.mem.paniclevel);
 			break;
 
+		  case C_MEM_ZOS:
+			switch (rwalk->rule.zos_mem.zos_memtype) {
+			  case C_MEM_CSA: printf("MEMCSA"); break;
+			  case C_MEM_ECSA: printf("MEMECSA"); break;
+			  case C_MEM_SQA: printf("MEMSQA"); break;
+			  case C_MEM_ESQA: printf("MEMESQA"); break;
+			}
+			printf(" %d %d", rwalk->rule.zos_mem.warnlevel, rwalk->rule.zos_mem.paniclevel);
+			break;
+
                   case C_ASID:
                         switch (rwalk->rule.asid.asidtype) {
                           case C_ASID_MAXUSER: printf("MAXUSER: "); break;
@@ -2326,7 +2336,7 @@ void get_zos_memory_thresholds(void *hinfo, char *classname,
         *esqayellow = 90;
         *esqared = 95;
 
-        rule = getrule(hostname, pagename, classname, hinfo, C_MEM);
+        rule = getrule(hostname, pagename, classname, hinfo, C_MEM_ZOS);
         while (rule) {
                 switch (rule->rule.zos_mem.zos_memtype) {
                   case C_MEM_CSA:
@@ -2358,7 +2368,7 @@ void get_zos_memory_thresholds(void *hinfo, char *classname,
                         }
                         break;
                 }
-                rule = getrule(NULL, NULL, NULL, hinfo, C_MEM);
+                rule = getrule(NULL, NULL, NULL, hinfo, C_MEM_ZOS);
         }
 
 }
