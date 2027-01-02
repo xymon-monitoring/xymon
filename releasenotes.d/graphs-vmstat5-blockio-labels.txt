@@ -1,0 +1,12 @@
+graphs.cfg -- [vmstat5] labels block I/O the way vmstat defines bi and bo
+-------------------------------------------------------------------------
+
+The [vmstat5] "Block I/O" graph labelled its two curves backwards. vmstat(8)
+defines bi as "blocks received from a block device" and bo as "blocks sent to a
+block device"; the graph called bi "sent" and bo "received", in the legend and
+in the GPRINT lines. The labels now match vmstat; the data (dsk_bi, dsk_bo) is
+unchanged, so the curves keep their colours and values.
+
+An upgrade does not replace an installed graphs.cfg. To get the corrected
+labels, copy the [vmstat5] block from graphs.cfg.DIST into your graphs.cfg, or
+swap the two labels by hand.
