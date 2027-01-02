@@ -34,6 +34,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *ifstatstr;
 	char *portsstr;
 	char *vmstatstr;
+	char *diskstatsstr;
 	char *iostatdiskstr;
 
 	char fromline[1024];
@@ -60,6 +61,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 	ifstatstr = getdata("ifstat");
 	portsstr = getdata("ports");
 	vmstatstr = getdata("vmstat");
+	diskstatsstr = getdata("diskstats");
 	iostatdiskstr = getdata("iostatdisk");
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
@@ -79,6 +81,7 @@ void handle_solaris_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_netstat_report(hostname, clienttype, os, hinfo, fromline, timestr, netstatstr);
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
+	unix_diskstats_report(hostname, clienttype, os, hinfo, fromline, timestr, diskstatsstr);
 
 	if (prtconfstr && memorystr && (swapstr || swapliststr)) {
 		long memphystotal, memphysfree, memswapused, memswapfree;

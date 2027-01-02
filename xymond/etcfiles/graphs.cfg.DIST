@@ -1198,9 +1198,54 @@
 	GPRINT:tot@RRDIDX@:MIN: \: %5.1lf%s (min)
 	GPRINT:tot@RRDIDX@:AVERAGE: \: %5.1lf%s (avg)\n
 
+[diskiocomb]
+	FNPATTERN ^diskiocomb.(.+).rrd
+	TITLE Disk I/O (read+write combined)
+	YAXIS Bytes/second
+	DEF:by@RRDIDX@=@RRDFN@:bytes:AVERAGE
+	LINE2:by@RRDIDX@#@COLOR@:@RRDPARAM@
+	GPRINT:by@RRDIDX@:LAST: \: %8.1lf%s (cur)
+	GPRINT:by@RRDIDX@:MAX: \: %8.1lf%s (max)
+	GPRINT:by@RRDIDX@:MIN: \: %8.1lf%s (min)
+	GPRINT:by@RRDIDX@:AVERAGE: \: %8.1lf%s (avg)\n
+
 [diskio]
-	FNPATTERN ^diskio.(.+).rrd
+	FNPATTERN ^diskio\.(.+)\.rrd
 	TITLE Disk I/O
+	YAXIS Bytes/second
+	DEF:rb@RRDIDX@=@RRDFN@:rbytes:AVERAGE
+	DEF:wb@RRDIDX@=@RRDFN@:wbytes:AVERAGE
+	LINE2:rb@RRDIDX@#@COLOR@:@RRDPARAM@ read
+	GPRINT:rb@RRDIDX@:LAST: \: %8.1lf%s (cur)
+	GPRINT:rb@RRDIDX@:MAX: \: %8.1lf%s (max)
+	GPRINT:rb@RRDIDX@:MIN: \: %8.1lf%s (min)
+	GPRINT:rb@RRDIDX@:AVERAGE: \: %8.1lf%s (avg)\n
+	LINE2:wb@RRDIDX@#@COLOR@:@RRDPARAM@ write
+	GPRINT:wb@RRDIDX@:LAST: \: %8.1lf%s (cur)
+	GPRINT:wb@RRDIDX@:MAX: \: %8.1lf%s (max)
+	GPRINT:wb@RRDIDX@:MIN: \: %8.1lf%s (min)
+	GPRINT:wb@RRDIDX@:AVERAGE: \: %8.1lf%s (avg)\n
+
+[diskiopart]
+	FNPATTERN ^diskiopart\.(.+)\.rrd
+	TITLE Disk I/O (partitions)
+	YAXIS Bytes/second
+	DEF:rb@RRDIDX@=@RRDFN@:rbytes:AVERAGE
+	DEF:wb@RRDIDX@=@RRDFN@:wbytes:AVERAGE
+	LINE2:rb@RRDIDX@#@COLOR@:@RRDPARAM@ read
+	GPRINT:rb@RRDIDX@:LAST: \: %8.1lf%s (cur)
+	GPRINT:rb@RRDIDX@:MAX: \: %8.1lf%s (max)
+	GPRINT:rb@RRDIDX@:MIN: \: %8.1lf%s (min)
+	GPRINT:rb@RRDIDX@:AVERAGE: \: %8.1lf%s (avg)\n
+	LINE2:wb@RRDIDX@#@COLOR@:@RRDPARAM@ write
+	GPRINT:wb@RRDIDX@:LAST: \: %8.1lf%s (cur)
+	GPRINT:wb@RRDIDX@:MAX: \: %8.1lf%s (max)
+	GPRINT:wb@RRDIDX@:MIN: \: %8.1lf%s (min)
+	GPRINT:wb@RRDIDX@:AVERAGE: \: %8.1lf%s (avg)\n
+
+[diskiostack]
+	FNPATTERN ^diskiostack\.(.+)\.rrd
+	TITLE Disk I/O (LVM/RAID)
 	YAXIS Bytes/second
 	DEF:rb@RRDIDX@=@RRDFN@:rbytes:AVERAGE
 	DEF:wb@RRDIDX@=@RRDFN@:wbytes:AVERAGE

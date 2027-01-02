@@ -31,6 +31,7 @@ void handle_openbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	char *ifstatstr;
 	char *portsstr;
 	char *vmstatstr;
+	char *diskstatsstr;
 
 	char *p;
 	char fromline[1024];
@@ -54,6 +55,7 @@ void handle_openbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	ifstatstr = getdata("ifstat");
 	portsstr = getdata("ports");
 	vmstatstr = getdata("vmstat");
+	diskstatsstr = getdata("diskstats");
 
 	unix_cpu_report(hostname, clienttype, os, hinfo, fromline, timestr, uptimestr, clockstr, msgcachestr, 
 			whostr, 0, psstr, 0, topstr);
@@ -70,6 +72,7 @@ void handle_openbsd_client(char *hostname, char *clienttype, enum ostype_t os,
 	unix_netstat_report(hostname, clienttype, os, hinfo, fromline, timestr, netstatstr);
 	unix_ifstat_report(hostname, clienttype, os, hinfo, fromline, timestr, ifstatstr);
 	unix_vmstat_report(hostname, clienttype, os, hinfo, fromline, timestr, vmstatstr);
+	unix_diskstats_report(hostname, clienttype, os, hinfo, fromline, timestr, diskstatsstr);
 
 	if (meminfostr) {
 		unsigned long memphystotal, memphysfree, memphysused;
