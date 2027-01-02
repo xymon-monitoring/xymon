@@ -591,7 +591,7 @@ void zos_maxuser_report(char *hostname, char *clientclass, enum ostype_t os,
 	else
         	rsvnutil = ((float)rsvnused / (float)rsvnonr)  * 100;
 
-        get_asid_thresholds(hinfo, clientclass, &maxyellow, &maxred);
+        get_asid_thresholds(hinfo, clientclass, C_ASID_MAXUSER, &maxyellow, &maxred);
 
         upmsg = newstrbuffer(0);
 
