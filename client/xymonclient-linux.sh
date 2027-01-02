@@ -779,6 +779,22 @@ netstat -antuW 2>/dev/null
 netstat -antuT 2>/dev/null
 echo "[ifstat]"
 /sbin/ifconfig 2>/dev/null
+# ifconfig and netstat belong to net-tools, which many distributions no longer
+# install. The kernel and iproute2 are always asked too, in sections of their
+# own: the server chooses which to read, and one that does not know them loses
+# nothing.
+echo "[netdev]"
+cat /proc/net/dev 2>/dev/null
+if command -v ip >/dev/null 2>&1; then
+	echo "[ipaddr]"
+	ip addr
+	echo "[iproute]"
+	ip route
+else
+	# The addresses at least, without their interfaces. BusyBox has no -I.
+	echo "[hostname-I]"
+	hostname -I 2>/dev/null
+fi
 # Report mdstat data if it exists
 if test -r /proc/mdstat; then echo "[mdstat]"; cat /proc/mdstat; fi
 if test -r /proc/diskstats; then echo "[diskstats]"; cat /proc/diskstats; fi
