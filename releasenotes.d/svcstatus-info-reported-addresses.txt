@@ -1,0 +1,21 @@
+svcstatus -- the info page shows a client's network addressing
+--------------------------------------------------------------
+
+The host info page gains several rows about a host's IP addressing, above the
+configured "IP:" row. "Reported IPv4:" and "Reported IPv6:" list the routable
+addresses the client reports (from "hostname -I"/"ip addr" when sent, otherwise
+parsed from "ifconfig"; loopback, link-local, unspecified and multicast left
+out, de-duplicated by value, a family with none omitted; no row where nothing
+parses, as for HP-UX's "netstat -in"). "Connected from:" is the address xymond
+observed the client data arriving from, with its family. "Single-homed:" is
+True, False or unknown -- whether the client reports exactly one address in the
+family it connected over. "Probe stack:" is IPv4, IPv6 or both -- the families
+among the hosts.cfg address and the "conn=" addresses, i.e. what xymonnet is
+configured to probe.
+
+These come from three different places, which the labels keep apart: the
+"Reported" rows and "Single-homed" are the client's own word (a diagnostic, not
+an authoritative fact -- a misconfigured or tampered host can report anything);
+"Connected from" is what xymond observed (the proxy's address when a proxy
+relays the data); "Probe stack" is read from the host's configuration. No
+action is needed on upgrade; the rows simply appear.

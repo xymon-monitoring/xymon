@@ -47,6 +47,10 @@ hinf_t *tnames = NULL;
 int testcount = 0;
 SBUF_DEFINE(unametxt);
 char *clientvertxt = NULL;
+char *repaddr4txt = NULL;	/* client-reported routable IPv4 addresses, for one row */
+char *repaddr6txt = NULL;	/* client-reported routable IPv6 addresses, for one row */
+char *connfromtxt = NULL;	/* observed source of the client data + its family */
+char *singlehomedtxt = NULL;	/* "True" / "False" / "unknown": one address in the used family */
 
 typedef struct sched_t {
 	int id;
@@ -62,6 +66,171 @@ static int test_name_compare(const void *v1, const void *v2)
 	hinf_t *r2 = (hinf_t *)v2;
 
 	return strcmp(r1->name, r2->name);
+}
+
+/*
+ * A client reports its own interface addresses: as a clean list in
+ * [hostname-I] ("hostname -I") or [ipaddr] ("ip addr") on Linux once those are
+ * sent, otherwise inside [ifconfig] ("ifconfig -a"), which most OSes still
+ * send. reported_addrs() parses the routable ones into per-family lists, shown
+ * as separate "Reported IPv4:" / "Reported IPv6:" rows. What the host reports is
+ * the client's own word -- a diagnostic, not a security fact.
+ *
+ * Not every client carries a usable section: the HP-UX client puts
+ * "netstat -in" (no inet lines) under [ifconfig], and a Linux client without
+ * net-tools sends an empty one. There the parse yields nothing and the row is
+ * omitted rather than shown as "0 addresses".
+ */
+
+/* A copy of section [name]'s body (its lines, without the marker), or NULL. */
+static char *clidata_section_dup(char *clidata, const char *marker)
+{
+	char *boln, *eos, *body;
+	size_t n;
+
+	if (!clidata) return NULL;
+	boln = strstr(clidata, marker);
+	if (!boln) return NULL;
+	boln = strchr(boln, '\n');
+	if (!boln) return NULL;
+	boln++;					/* first body line */
+
+	eos = boln;
+	while ((eos = strchr(eos, '\n')) != NULL) {
+		if (eos[1] == '[') break;	/* start of the next section */
+		eos++;
+	}
+	n = eos ? (size_t)(eos - boln) : strlen(boln);
+	body = (char *)malloc(n + 1);
+	memcpy(body, boln, n);
+	body[n] = '\0';
+	return body;
+}
+
+/* A client-reported address, parsed to bytes so spelling cannot fool us. */
+typedef struct repaddr_t {
+	int fam;			/* AF_INET or AF_INET6 */
+	unsigned char bytes[16];	/* network order; first 4 used for IPv4 */
+} repaddr_t;
+
+/*
+ * A routable unicast address worth counting. Numeric, not textual: loopback,
+ * link-local (incl. the whole fe80::/10), unspecified and multicast are
+ * dropped; private (RFC1918) and unique-local (fc00::/7) are kept -- they are
+ * legitimate monitoring sources.
+ */
+static int ipaddr_countable(const repaddr_t *a)
+{
+	const unsigned char *b = a->bytes;
+
+	if (a->fam == AF_INET) {
+		if (b[0] == 127) return 0;				/* 127.0.0.0/8 loopback */
+		if ((b[0] == 169) && (b[1] == 254)) return 0;		/* 169.254.0.0/16 link-local */
+		if ((b[0] | b[1] | b[2] | b[3]) == 0) return 0;		/* 0.0.0.0 unspecified */
+		if (b[0] >= 224) return 0;				/* 224/4 multicast, 240/4 reserved, broadcast */
+		return 1;
+	}
+	else {	/* AF_INET6 */
+		static const unsigned char loop[16] = { 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1 };
+		int i, allzero = 1;
+
+		for (i = 0; i < 16; i++) if (b[i]) { allzero = 0; break; }
+		if (allzero) return 0;					/* :: unspecified */
+		if (memcmp(b, loop, 16) == 0) return 0;			/* ::1 loopback */
+		if ((b[0] == 0xfe) && ((b[1] & 0xc0) == 0x80)) return 0;/* fe80::/10 link-local */
+		if (b[0] == 0xff) return 0;				/* ff00::/8 multicast */
+		return 1;
+	}
+}
+
+/*
+ * Parse one token as an IPv4 or IPv6 address, first stripping a net-tools
+ * "addr:" prefix and any "/prefix" or "%zone". 1 and fills 'out' on success.
+ */
+static int ipaddr_parse(const char *tok, repaddr_t *out)
+{
+	char buf[IP_ADDR_STRLEN + 8], *p;
+
+	if (strncmp(tok, "addr:", 5) == 0) tok += 5;
+	snprintf(buf, sizeof(buf), "%s", tok);
+	p = strchr(buf, '/'); if (p) *p = '\0';
+	p = strchr(buf, '%'); if (p) *p = '\0';
+	if (!*buf) return 0;
+
+	if (inet_pton(AF_INET, buf, out->bytes) == 1)  { out->fam = AF_INET;  return 1; }
+	if (inet_pton(AF_INET6, buf, out->bytes) == 1) { out->fam = AF_INET6; return 1; }
+	return 0;
+}
+
+/*
+ * Parse the routable addresses the client reported, de-duplicated by family and
+ * bytes, into a per-family list: the IPv4 ones (first few, canonical and
+ * HTML-escaped) appended to 'v4', the IPv6 ones to 'v6', with *n4/*n6 their
+ * counts. Returns n4+n6; 0 means nothing routable parsed (section absent,
+ * unparseable, or only excluded addresses), and the caller omits both rows
+ * rather than show a misleading empty one.
+ */
+#define REPADDR_MAX 256
+static int reported_addrs(char *clidata, strbuffer_t *v4, strbuffer_t *v6, int *n4, int *n6)
+{
+	static const char *markers[] = { "[hostname-I]\n", "[ipaddr]\n", "[ifconfig]\n", NULL };
+	repaddr_t seen[REPADDR_MAX];
+	char *body = NULL, *line, *nl = NULL;
+	int i, islist = 0, nseen = 0, shown4 = 0, shown6 = 0;
+
+	*n4 = *n6 = 0;
+
+	for (i = 0; markers[i]; i++) {
+		body = clidata_section_dup(clidata, markers[i]);
+		if (body && *body) { islist = (i == 0); break; }
+		if (body) { xfree(body); body = NULL; }
+	}
+	if (!body) return 0;
+
+	for (line = body; line; line = nl ? nl + 1 : NULL) {
+		char *tok, *save = NULL;
+
+		nl = strchr(line, '\n'); if (nl) *nl = '\0';
+
+		for (tok = strtok_r(line, " \t", &save); tok; tok = strtok_r(NULL, " \t", &save)) {
+			repaddr_t a;
+			int j, dup = 0, len, *shown;
+			strbuffer_t *buf;
+
+			if (!islist) {
+				if ((strcmp(tok, "inet") != 0) && (strcmp(tok, "inet6") != 0)) continue;
+				tok = strtok_r(NULL, " \t", &save);
+				if (tok && (strcmp(tok, "addr:") == 0)) tok = strtok_r(NULL, " \t", &save);
+				if (!tok) continue;
+			}
+			if (!ipaddr_parse(tok, &a)) continue;
+			if (!ipaddr_countable(&a)) continue;
+
+			len = (a.fam == AF_INET) ? 4 : 16;
+			for (j = 0; j < nseen; j++)
+				if ((seen[j].fam == a.fam) && (memcmp(seen[j].bytes, a.bytes, len) == 0)) { dup = 1; break; }
+			if (dup) continue;
+			if (nseen >= REPADDR_MAX) continue;
+			seen[nseen++] = a;
+
+			if (a.fam == AF_INET) { (*n4)++; shown = &shown4; buf = v4; }
+			else                  { (*n6)++; shown = &shown6; buf = v6; }
+
+			if (*shown < 6) {
+				char txt[IP_ADDR_STRLEN];
+
+				if (inet_ntop(a.fam, a.bytes, txt, sizeof(txt))) {
+					if (STRBUFLEN(buf)) addtobuffer(buf, " ");
+					addtobuffer(buf, htmlquoted(txt));
+					(*shown)++;
+				}
+			}
+			else if (*shown == 6) { addtobuffer(buf, " &hellip;"); (*shown)++; }
+		}
+	}
+
+	xfree(body);
+	return *n4 + *n6;
 }
 
 static int fetch_status(char *hostname)
@@ -175,8 +344,9 @@ static int fetch_status(char *hostname)
 	if (haveuname) {
 		char *clidata = NULL;
 		char *boln, *eoln, *htmlq;
+		int n4 = 0, n6 = 0, usedfam = 0;	/* per-family reported counts; family of the observed source */
 
-		snprintf(xymoncmd, xymoncmd_buflen, "clientlog %s section=uname,osversion,clientversion", hostname);
+		snprintf(xymoncmd, xymoncmd_buflen, "clientlog %s section=uname,osversion,clientversion,hostname-I,ipaddr,ifconfig", hostname);
 		if (sendmessage(xymoncmd, NULL, XYMON_TIMEOUT, sres) != XYMONSEND_OK) {
 			return 1;
 		}
@@ -219,7 +389,67 @@ static int fetch_status(char *hostname)
 			if (eoln) *eoln = '\n';
 		}
 
+		{
+			strbuffer_t *v4 = newstrbuffer(0), *v6 = newstrbuffer(0);
+
+			if (reported_addrs(clidata, v4, v6, &n4, &n6) > 0) {
+				if (n4) repaddr4txt = strdup(STRBUF(v4));
+				if (n6) repaddr6txt = strdup(STRBUF(v6));
+			}
+			freestrbuffer(v4);
+			freestrbuffer(v6);
+		}
+
 		xfree(clidata);
+
+		/*
+		 * The observed source of the client data -- where xymond received it
+		 * from -- taken from the client column's sender, the same value the
+		 * client page shows. Behind xymonproxy this is the proxy's address, or
+		 * a [proxy] ClientIP: the message carried, not necessarily the host
+		 * itself; it is shown as the observed fact, nothing more.
+		 */
+		{
+			char *hre = cgi_hostregex(hostname);
+
+			if (hre) {
+				snprintf(xymoncmd, xymoncmd_buflen,
+					 "xymondboard host=^%s$ test=^%s$ fields=sender",
+					 hre, xgetenv("CLIENTCOLUMN"));
+				xfree(hre);
+				if (sendmessage(xymoncmd, NULL, XYMON_TIMEOUT, sres) == XYMONSEND_OK) {
+					char *s = getsendreturnstr(sres, 1), *eol;
+
+					if (s) {
+						eol = strchr(s, '\n'); if (eol) *eol = '\0';
+						if (*s && (strcmp(s, "0.0.0.0") != 0) && (strcmp(s, "xymond") != 0)) {
+							strbuffer_t *c = newstrbuffer(0);
+							repaddr_t a;
+
+							addtobuffer(c, htmlquoted(s));
+							if (ipaddr_parse(s, &a)) {
+								usedfam = a.fam;
+								addtobuffer(c, (a.fam == AF_INET) ? " (IPv4)" : " (IPv6)");
+							}
+							connfromtxt = strdup(STRBUF(c));
+							freestrbuffer(c);
+						}
+						xfree(s);
+					}
+				}
+			}
+		}
+
+		/*
+		 * Single-homed on the stack actually used: exactly one reported address
+		 * in the family of the observed source. Unknown if that family has none
+		 * (connected over one family but reported only the other, or NAT64).
+		 */
+		if (usedfam) {
+			int used = (usedfam == AF_INET) ? n4 : n6;
+
+			singlehomedtxt = strdup((used == 0) ? "unknown" : ((used == 1) ? "True" : "False"));
+		}
 	}
 
 	freesendreturnbuf(sres);
@@ -901,6 +1131,49 @@ static void generate_xymon_scheduled(char *hostname, strbuffer_t *buf)
 }
 
 
+/*
+ * Which IP families Xymon is configured to probe this host on: the address in
+ * the hosts.cfg line (resolved from the name when it is 0.0.0.0) plus any
+ * addresses in the "conn=" tag, which xymonnet pings in addition to the main
+ * one. Returns "IPv4", "IPv6", "both", or NULL when none can be determined.
+ * Config, not client-reported -- it says what is tested, not what the host has.
+ */
+static const char *probe_stack_families(void *hostwalk, char *hostname)
+{
+	int v4 = 0, v6 = 0;
+	repaddr_t a;
+	char *ip, *raw, *rawdup, *tok, *save = NULL;
+	static char resolved[IP_ADDR_STRLEN + 20];
+
+	ip = xmh_item(hostwalk, XMH_IP);
+	if (ip && (strcmp(ip, "0.0.0.0") != 0)) {
+		if (ipaddr_parse(ip, &a)) { if (a.fam == AF_INET) v4 = 1; else v6 = 1; }
+	}
+	else if (host_address(hostname, resolved, IP_ADDR_STRLEN, NULL)) {
+		if (ipaddr_parse(resolved, &a)) { if (a.fam == AF_INET) v4 = 1; else v6 = 1; }
+	}
+
+	/* XMH_RAW is the host's tags, nlencoded and '|'-joined; find "conn=". */
+	raw = xmh_item(hostwalk, XMH_RAW);
+	rawdup = raw ? strdup(raw) : NULL;
+	if (rawdup) {
+		for (tok = strtok_r(rawdup, "|", &save); tok; tok = strtok_r(NULL, "|", &save)) {
+			char *v, *ipt, *s2 = NULL;
+
+			if (strncmp(tok, "conn=", 5) != 0) continue;
+			v = tok + 5;
+			if (strncmp(v, "best,", 5) == 0) v += 5;
+			else if (strncmp(v, "worst,", 6) == 0) v += 6;
+			for (ipt = strtok_r(v, ",", &s2); ipt; ipt = strtok_r(NULL, ",", &s2))
+				if (ipaddr_parse(ipt, &a)) { if (a.fam == AF_INET) v4 = 1; else v6 = 1; }
+		}
+		xfree(rawdup);
+	}
+
+	if (!v4 && !v6) return NULL;
+	return (v4 && v6) ? "both" : (v4 ? "IPv4" : "IPv6");
+}
+
 char *generate_info(char *hostname, char *critconfigfn)
 {
 	strbuffer_t *infobuf;
@@ -965,6 +1238,37 @@ char *generate_info(char *hostname, char *critconfigfn)
 		addtobuffer(infobuf, "<tr><th align=left>Client S/W:</th><td align=left>");
 		addtobuffer(infobuf, clientvertxt);
 		addtobuffer(infobuf, "</td></tr>\n");
+	}
+
+	if (repaddr4txt) {
+		addtobuffer(infobuf, "<tr><th align=left>Reported IPv4:</th><td align=left>");
+		addtobuffer(infobuf, repaddr4txt);
+		addtobuffer(infobuf, "</td></tr>\n");
+	}
+	if (repaddr6txt) {
+		addtobuffer(infobuf, "<tr><th align=left>Reported IPv6:</th><td align=left>");
+		addtobuffer(infobuf, repaddr6txt);
+		addtobuffer(infobuf, "</td></tr>\n");
+	}
+	if (connfromtxt) {
+		addtobuffer(infobuf, "<tr><th align=left>Connected from:</th><td align=left>");
+		addtobuffer(infobuf, connfromtxt);
+		addtobuffer(infobuf, "</td></tr>\n");
+	}
+	if (singlehomedtxt) {
+		addtobuffer(infobuf, "<tr><th align=left>Single-homed:</th><td align=left>");
+		addtobuffer(infobuf, singlehomedtxt);
+		addtobuffer(infobuf, "</td></tr>\n");
+	}
+
+	{
+		const char *ps = probe_stack_families(hostwalk, hostname);
+
+		if (ps) {
+			addtobuffer(infobuf, "<tr><th align=left>Probe stack:</th><td align=left>");
+			addtobuffer(infobuf, ps);
+			addtobuffer(infobuf, "</td></tr>\n");
+		}
 	}
 
 	val = xmh_item(hostwalk, XMH_IP);
